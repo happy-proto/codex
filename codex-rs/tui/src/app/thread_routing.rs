@@ -1901,6 +1901,7 @@ impl App {
         self.recap.seed_from_turns(&turns, now);
         self.schedule_recap_check(thread_id, now);
 
+        self.refresh_generation_speeds(thread_id).await;
         self.thread_views
             .current_mut()
             .chat_widget
