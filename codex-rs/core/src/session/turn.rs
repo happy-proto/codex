@@ -655,19 +655,17 @@ pub(crate) async fn run_turn(
         } else {
             None
         };
-        let mut capture_step = async || {
-            if !pending_input.is_empty() {
-                let pending_user_input =
-                    input_for_extensions(pending_input.iter().map(|entry| &entry.input));
+        let mut capture_step = async |pending_user_input: &[UserInput]| {
+            if !pending_user_input.is_empty() {
                 if allow_plugin_mentions {
                     required_plugins.extend(crate::plugins::collect_explicit_plugin_ids(
-                        &pending_user_input,
+                        pending_user_input,
                     ));
                 }
                 let (pending_required_servers, _) = required_mcp_servers_for_input(
                     &sess,
                     turn_context.as_ref(),
-                    &pending_user_input,
+                    pending_user_input,
                 )
                 .or_cancel(&cancellation_token)
                 .await?;
@@ -689,13 +687,14 @@ pub(crate) async fn run_turn(
                 .iter()
                 .any(|entry| entry.additional_context.is_some())
         {
-            input_step = Some(capture_step().await);
+            let raw_input = input_for_extensions(pending_input.iter().map(|entry| &entry.input));
+            input_step = Some(capture_step(&raw_input).await);
         }
         let input_model = match &input_step {
             Some(Ok(step)) => Arc::clone(&step.settings.model_info),
             _ => turn_context.capture_current_model_info(),
         };
-        if run_hooks_and_record_input_entries(
+        let blocked_input = run_hooks_and_record_input_entries(
             &sess,
             &turn_context,
             &input_model,
@@ -703,9 +702,9 @@ pub(crate) async fn run_turn(
             &pending_input,
             Recording::Live(PersistContext::SteeredUserInput),
         )
-        .await?
-        .blocked
-        {
+        .await?;
+        let pending_user_input = blocked_input.accepted_user_input;
+        if blocked_input.blocked {
             break;
         }
 
@@ -737,8 +736,26 @@ pub(crate) async fn run_turn(
         let step_context = match (input_step, next_step_context.take()) {
             (Some(step), _) => step,
             (None, Some(step)) if pending_input.is_empty() => step,
-            (None, _) => capture_step().await?,
+            (None, _) => capture_step(&pending_user_input).await?,
         };
+        if !pending_user_input.is_empty() {
+            let available_connectors = available_connectors_for_step(step_context.as_ref());
+            let (skill_items, skill_connector_ids) = build_explicit_skill_injections(
+                &sess,
+                step_context.as_ref(),
+                &pending_user_input,
+                &available_connectors,
+                &cancellation_token,
+            )
+            .await;
+            sess.merge_connector_selection(skill_connector_ids).await;
+            sess.record_conversation_items(
+                &turn_context,
+                &step_context.settings.model_info,
+                &skill_items,
+            )
+            .await;
+        }
         // A decision can arrive while the model is writing a text-only reply.
         let prompt_pending_before_sampling = turn_context
             .retained_prompts
@@ -1479,22 +1496,38 @@ async fn required_mcp_servers_for_input(
     (required_servers.into_iter().collect(), mentioned_plugins)
 }
 
+fn available_connectors_for_step(step_context: &StepContext) -> Vec<connectors::AppInfo> {
+    let turn_context = step_context.turn.as_ref();
+    let connector_snapshot = &step_context.mcp.config().connector_snapshot;
+    if turn_context.apps_enabled() {
+        let connectors = codex_connectors::merge::merge_plugin_connectors_with_accessible(
+            connector_snapshot
+                .connector_ids()
+                .iter()
+                .map(|connector_id| connector_id.0.clone()),
+            connectors::accessible_connectors_from_mcp_tools(step_context.mcp.tools()),
+        );
+        AppToolPolicyEvaluator::new(&turn_context.config.config_layer_stack)
+            .apply_app_enabled_state(connectors)
+    } else {
+        Vec::new()
+    }
+}
+
 #[instrument(level = "trace", skip_all)]
-async fn build_skills_and_plugins(
+async fn build_explicit_skill_injections(
     sess: &Arc<Session>,
     step_context: &StepContext,
     user_input: &[UserInput],
-    mentioned_plugins: &[crate::plugins::PluginCapabilitySummary],
+    available_connectors: &[connectors::AppInfo],
     cancellation_token: &CancellationToken,
-) -> Option<(Vec<ResponseItem>, HashSet<String>)> {
+) -> (Vec<ResponseItem>, HashSet<String>) {
     let turn_context = step_context.turn.as_ref();
     // Do not interpret mentions in untrusted input as requests to load skills or plugins.
     if sess.isolation == SessionIsolation::Explicit
         || crate::guardian::is_basic_session_source(&turn_context.session_source)
     {
-        return Some((Vec::new(), HashSet::new()));
     }
-
     let tracking = build_track_events_context(
         turn_context.model_info().slug.clone(),
         sess.thread_id.to_string(),
@@ -1502,35 +1535,13 @@ async fn build_skills_and_plugins(
         turn_context.originator.clone(),
         Some(turn_context.turn_metadata_state.clone()),
     );
-    let connector_snapshot = step_context.mcp.config().connector_snapshot.clone();
-    let mcp_tools = if turn_context.apps_enabled() || !mentioned_plugins.is_empty() {
-        // Plugin mentions need raw MCP/app inventory even when app tools
-        // are normally hidden so we can describe the plugin's currently
-        // usable capabilities for this turn.
-        step_context.mcp.tools()
-    } else {
-        &[]
+    let Some(skills_snapshot) =
+        HostSkillsSnapshot::for_step(&step_context.extension_data, &turn_context.extension_data)
+    else {
+        return (Vec::new(), HashSet::new());
     };
-    let available_connectors = if turn_context.apps_enabled() {
-        let connectors = codex_connectors::merge::merge_plugin_connectors_with_accessible(
-            connector_snapshot
-                .connector_ids()
-                .iter()
-                .map(|connector_id| connector_id.0.clone()),
-            connectors::accessible_connectors_from_mcp_tools(mcp_tools),
-        );
-        AppToolPolicyEvaluator::new(&turn_context.config.config_layer_stack)
-            .apply_app_enabled_state(connectors)
-    } else {
-        Vec::new()
-    };
-    let skills_snapshot =
-        HostSkillsSnapshot::for_step(&step_context.extension_data, &turn_context.extension_data)?;
     let skills_outcome = skills_snapshot.outcome();
-    let connector_slug_counts = build_connector_slug_counts(&available_connectors);
-    let extension_injection_items =
-        build_extension_turn_input_items(sess, step_context, user_input, cancellation_token)
-            .await?;
+    let connector_slug_counts = build_connector_slug_counts(available_connectors);
     let skill_name_counts_lower =
         build_skill_name_counts(&skills_outcome.skills, &skills_outcome.disabled_paths).1;
     let mentioned_skills =
@@ -1577,9 +1588,66 @@ async fn build_skills_and_plugins(
         .collect::<Vec<_>>();
     let skill_connector_ids = collect_explicit_app_ids_from_skill_items(
         &skill_items,
-        &available_connectors,
+        available_connectors,
         &skill_name_counts_lower,
     );
+    let injection_items = match injected_host_skill_prompts {
+        Some(injected_host_skill_prompts) => skill_items
+            .into_iter()
+            .zip(injected_host_skills.iter())
+            .filter_map(|(item, skill)| {
+                (!injected_host_skill_prompts
+                    .contains_path(&skill.path_to_skills_md.inferred_native_path_string()))
+                .then_some(item)
+            })
+            .collect(),
+        None => skill_items,
+    };
+    (injection_items, skill_connector_ids)
+}
+
+#[instrument(level = "trace", skip_all)]
+async fn build_skills_and_plugins(
+    sess: &Arc<Session>,
+    step_context: &StepContext,
+    user_input: &[UserInput],
+    mentioned_plugins: &[crate::plugins::PluginCapabilitySummary],
+    cancellation_token: &CancellationToken,
+) -> Option<(Vec<ResponseItem>, HashSet<String>)> {
+    let turn_context = step_context.turn.as_ref();
+    // Guardian input embeds the parent transcript as untrusted evidence. Do not interpret skill or
+    // plugin mentions from that generated prompt as requests to inject additional instructions.
+    if crate::guardian::is_basic_session_source(&turn_context.session_source) {
+        return Some((Vec::new(), HashSet::new()));
+    }
+
+    let tracking = build_track_events_context(
+        turn_context.model_info().slug.clone(),
+        sess.thread_id.to_string(),
+        turn_context.sub_id.clone(),
+        turn_context.originator.clone(),
+        Some(turn_context.turn_metadata_state.clone()),
+    );
+    let mcp_tools = if turn_context.apps_enabled() || !mentioned_plugins.is_empty() {
+        // Plugin mentions need raw MCP/app inventory even when app tools
+        // are normally hidden so we can describe the plugin's currently
+        // usable capabilities for this turn.
+        step_context.mcp.tools()
+    } else {
+        &[]
+    };
+    let available_connectors = available_connectors_for_step(step_context);
+    let extension_injection_items =
+        build_extension_turn_input_items(sess, step_context, user_input, cancellation_token)
+            .await?;
+    let (skill_items, skill_connector_ids) = build_explicit_skill_injections(
+        sess,
+        step_context,
+        user_input,
+        &available_connectors,
+        cancellation_token,
+    )
+    .await;
     let plugin_items = build_plugin_injections(
         mentioned_plugins,
         mcp_tools,
@@ -1618,18 +1686,7 @@ async fn build_skills_and_plugins(
         }
     }
 
-    let mut injection_items = match injected_host_skill_prompts {
-        Some(injected_host_skill_prompts) => skill_items
-            .into_iter()
-            .zip(injected_host_skills.iter())
-            .filter_map(|(item, skill)| {
-                (!injected_host_skill_prompts
-                    .contains_path(&skill.path_to_skills_md.inferred_native_path_string()))
-                .then_some(item)
-            })
-            .collect(),
-        None => skill_items,
-    };
+    let mut injection_items = skill_items;
     injection_items.extend(plugin_items);
     injection_items.extend(extension_injection_items);
     Some((injection_items, explicitly_enabled_connectors))
@@ -3507,6 +3564,11 @@ async fn try_run_sampling_request(
                     && let Some(interrupt) = stream.interrupt.take()
                     && step_context.settings.model_info.use_responses_lite
                 {
+                    tracing::info!(
+                        event.name = "codex.generation_speed.interrupt",
+                        reason = "preempt_drain",
+                        "generation speed request interrupted and draining"
+                    );
                     requested_drain = interrupt.send(codex_api::ResponseInterrupt::Drain).is_ok();
                 }
                 // A steer cannot start another request before the accounting owner returns its decision.
