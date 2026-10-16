@@ -54,6 +54,9 @@ impl ChatWidget {
     pub(super) fn update_task_running_state(&mut self) {
         self.bottom_pane
             .set_persistent_turn(self.turn_lifecycle.is_persistent_turn());
+        if !self.turn_lifecycle.agent_turn_running {
+            self.bottom_pane.set_recent_generation_speed(None);
+        }
         self.bottom_pane.set_task_running(
             self.turn_lifecycle.is_running_or_admitted()
                 || self.review.is_review_mode
@@ -98,6 +101,7 @@ impl ChatWidget {
 
     pub(super) fn on_task_started(&mut self) {
         self.retire_year_recap();
+        self.bottom_pane.set_recent_generation_speed(None);
         self.status_state.program_status_after_turn =
             crate::terminal_program_status::ProgramStatus::Idle;
         self.bottom_pane.dismiss_composer_sparkle();
