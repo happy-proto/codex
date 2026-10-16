@@ -16,6 +16,17 @@ pub(crate) fn background_terminal_message(thread_id: ThreadId, process_id: Optio
 }
 
 impl ChatWidget {
+    pub(crate) fn update_terminal_working_directory(
+        &mut self,
+        local_workspace: bool,
+    ) -> std::io::Result<()> {
+        if !self.owns_terminal_surfaces() {
+            return Ok(());
+        }
+        self.terminal_working_directory
+            .update(self.config.cwd.as_path(), local_workspace)
+    }
+
     pub(crate) fn can_change_working_directory(&self, thread_id: ThreadId) -> bool {
         self.working_directory_blocker(thread_id, CD_REQUIRES_IDLE)
             .is_none()
