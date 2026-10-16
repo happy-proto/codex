@@ -33,6 +33,7 @@ use uuid::Uuid;
 #[derive(Debug)]
 pub(crate) struct RecordedInputs {
     pub(super) blocked: bool,
+    pub(super) accepted_user_input: Vec<codex_protocol::user_input::UserInput>,
     pub(crate) deferred_mail_sequence: Option<u64>,
 }
 
@@ -182,7 +183,7 @@ pub(crate) async fn run_hooks_and_record_input_entries(
     let mut checkpoint_agent_mail = false;
     let mut deferred_mail_sequence = None;
     let mut blocked_input = false;
-    let mut accepted_user_input = false;
+    let mut accepted_user_input = Vec::new();
     let mut input_error = None;
     for input_item in recordable_inputs(
         sess,
@@ -235,7 +236,9 @@ pub(crate) async fn run_hooks_and_record_input_entries(
             } else {
                 persist_context
             };
-            let is_user_input = matches!(input_item.as_ref(), TurnInput::UserInput { content, .. } if !content.is_empty());
+            if let TurnInput::UserInput { content, .. } = input_item.as_ref() {
+                accepted_user_input.extend(content.iter().map(ResolvedUserInput::to_user_input));
+            }
             let is_deferred_mail = persist_context == PersistContext::Standard
                 && turn_context.config.multi_agent_v2.disable_native_tools
                 && matches!(
@@ -253,12 +256,8 @@ pub(crate) async fn run_hooks_and_record_input_entries(
             )
             .await
             {
-                Ok(sequence) => {
-                    if is_deferred_mail {
-                        deferred_mail_sequence = sequence;
-                    }
-                    accepted_user_input |= is_user_input;
-                }
+                Ok(sequence) if is_deferred_mail => deferred_mail_sequence = sequence,
+                Ok(_) => (),
                 Err(error) => {
                     // The batch has left the queue. Persist its unrelated siblings before failing.
                     input_error.get_or_insert(error);
@@ -279,7 +278,8 @@ pub(crate) async fn run_hooks_and_record_input_entries(
         return Err(CodexErr::Io(error));
     }
     Ok(RecordedInputs {
-        blocked: blocked_input && !accepted_user_input,
+        blocked: blocked_input && accepted_user_input.is_empty(),
+        accepted_user_input,
         deferred_mail_sequence,
     })
 }
