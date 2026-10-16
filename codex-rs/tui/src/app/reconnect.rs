@@ -771,6 +771,7 @@ impl App {
             && let Some(snapshot) = self.snapshot_for_replay(id).await
         {
             self.recap.seed_from_turns(&snapshot.turns, Instant::now());
+            self.refresh_generation_speeds(id).await;
             if let Err(err) = self
                 .render_thread_snapshot(
                     tui, app_server, id, snapshot, /*resume_restored_queue*/ false,
