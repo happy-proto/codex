@@ -134,8 +134,12 @@ pub(crate) async fn handle_response_stream_error(
             ?retry_delay,
             "stream connection failed; waiting to retry"
         );
-        sess.notify_stream_error(turn_context, "Reconnecting... waiting for network", err)
-            .await;
+        sess.notify_stream_error(
+            turn_context,
+            format!("Reconnecting... (retrying in {}s)", retry_delay.as_secs(),),
+            err,
+        )
+        .await;
         retry_state.connection_retries = retry_state.connection_retries.saturating_add(1);
         codex_client::record_retry!(retry_state.connection_retries, retry_delay, operation);
         tokio::time::sleep(retry_delay).await;
@@ -153,20 +157,42 @@ pub(crate) async fn handle_response_stream_error(
     let switched = (requires_http_fallback || retry_state.retries >= max_retries)
         && client_session.try_switch_fallback_transport(&turn_context.session_telemetry, &err);
     if switched {
-        // Changing transport must not bypass the server's retry deadline.
-        if let Some(retry_after) = retry_after {
-            tokio::time::sleep_until(retry_after.deadline()).await;
-        }
+        let wait = retry_after.map(|advice| {
+            format!(
+                " (retrying in {}s)",
+                advice
+                    .deadline()
+                    .saturating_duration_since(Instant::now())
+                    .as_secs_f64()
+                    .ceil() as u64
+            )
+        });
         sess.send_event(
             turn_context,
             EventMsg::Warning(WarningEvent {
-                message: format!("Falling back from WebSockets to HTTPS transport. {err:#}"),
+                message: format!(
+                    "Falling back from WebSockets to HTTPS transport{}. {err:#}",
+                    wait.unwrap_or_default()
+                ),
             }),
         )
         .await;
     }
     // Another request can already have switched this session to HTTP.
     if switched || requires_http_fallback {
+        // Changing transport must not bypass the server's retry deadline.
+        if let Some(retry_after) = retry_after {
+            sess.notify_stream_error(
+                turn_context,
+                format!(
+                    "Reconnecting... (retrying in {}s)",
+                    retry_after.remaining_delay().as_secs_f64().ceil() as u64,
+                ),
+                err,
+            )
+            .await;
+            tokio::time::sleep_until(retry_after.deadline()).await;
+        }
         retry_state.retries = 0;
         return Ok(());
     }
@@ -175,29 +201,25 @@ pub(crate) async fn handle_response_stream_error(
         retry_state.retries = retry_count;
         log_retry(request, turn_context, &err, retry_count, max_retries, delay);
 
-        // Keep quick reconnects quiet. Explain long server-directed waits before sleeping.
-        let first_websocket_retry =
-            retry_count == 1 && sess.services.model_client.responses_websocket_enabled();
-        let long_first_wait =
-            first_websocket_retry && should_report_first_websocket_retry(&err, delay);
-        if long_first_wait && matches!(err.details(), CodexErrorDetails::ServerOverloaded) {
-            // The normal disconnect notice retains HTTP 429, but loses typed overloads.
+        let message = format!(
+            "Reconnecting... {retry_count}/{max_retries} (retrying in {}s)",
+            delay.as_secs_f64().ceil() as u64,
+        );
+        let long_first_websocket_wait = retry_count == 1
+            && sess.services.model_client.responses_websocket_enabled()
+            && should_report_first_websocket_retry(&err, delay);
+        if long_first_websocket_wait && matches!(err.details(), CodexErrorDetails::ServerOverloaded) {
             sess.send_event(
                 turn_context,
                 EventMsg::StreamError(StreamErrorEvent {
-                    message: format!("Reconnecting... {retry_count}/{max_retries}"),
+                    message,
                     codex_error_info: Some(err.to_codex_protocol_error()),
                     additional_details: Some(err.to_string()),
                 }),
             )
             .await;
-        } else if !first_websocket_retry || long_first_wait || cfg!(debug_assertions) {
-            sess.notify_stream_error(
-                turn_context,
-                format!("Reconnecting... {retry_count}/{max_retries}"),
-                err,
-            )
-            .await;
+        } else {
+            sess.notify_stream_error(turn_context, message, err).await;
         }
         // Use one clock sample so local backoff telemetry retains the selected delay.
         let now = Instant::now();
