@@ -68,7 +68,8 @@ impl ToolSuggestPluginDiscoveryInput {
         let matches = |ids: &HashSet<String>| {
             ids.contains(id) || remote_id.is_some_and(|id| ids.contains(id))
         };
-        !matches(&self.disabled_plugin_ids)
+        !crate::fork_policy::replaces_official_automation(id)
+            && !matches(&self.disabled_plugin_ids)
             && (matches(&self.configured_plugin_ids)
                 || is_tool_suggest_fallback_plugin(id)
                 || matches_installed_app)
