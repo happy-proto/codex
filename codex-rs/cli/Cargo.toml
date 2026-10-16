@@ -115,6 +115,7 @@ tracing-subscriber = { workspace = true }
 unicode-segmentation = { workspace = true }
 url = { workspace = true }
 which = { workspace = true }
+textwrap.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 codex-network-proxy = { workspace = true }
