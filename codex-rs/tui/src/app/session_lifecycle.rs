@@ -993,6 +993,7 @@ impl App {
             let bookmark = self.transcript_bookmark();
             self.threads.dots.saved_views.insert(previous, bookmark);
         }
+        self.refresh_generation_speeds(thread_id).await;
         self.render_thread_snapshot(tui, app_server, thread_id, snapshot, !is_replay_only)
             .await?;
         if self.threads.dots.saved_views.contains_key(&thread_id) {
