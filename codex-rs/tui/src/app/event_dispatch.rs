@@ -2436,6 +2436,17 @@ impl App {
             } => {
                 self.chat_widget.finish_thread_usage_refresh(thread_id, request_id, result);
             }
+            AppEvent::LiveGenerationSpeedUpdated { target, speed } => {
+                self.finish_live_generation_speed(target, speed);
+            }
+            AppEvent::ThreadNameRefreshed {
+                request_id,
+                thread_id,
+                revision,
+                result,
+            } => {
+                self.finish_thread_name_refresh(request_id, thread_id, revision, result);
+            }
             AppEvent::AgentsOverviewUsageLoaded { thread_id, request_id, result } => {
                 self.finish_agents_overview_usage(thread_id, request_id, result);
             }
