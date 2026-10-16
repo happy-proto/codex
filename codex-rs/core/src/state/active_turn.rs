@@ -225,6 +225,7 @@ pub(crate) enum TaskAdmission {
 }
 
 pub(crate) struct RunningTask {
+    pub(crate) generation_speed_reporter: Option<crate::generation_speed::GenerationSpeedReporter>,
     pub(crate) pending_input: TurnInputQueue,
     pub(crate) span_link: Option<codex_otel::SpanLink>,
     pub(crate) kind: TaskKind,
