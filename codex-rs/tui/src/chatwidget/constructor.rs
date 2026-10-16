@@ -326,6 +326,7 @@ impl ChatWidget {
             pending_cloud_thread: None,
             cloud_task_login: Default::default(),
             thread_name: None,
+            thread_name_revision: uuid::Uuid::new_v4(),
             thread_rename_block_message: None,
             active_side_conversation: false,
             opening_dot: None,
