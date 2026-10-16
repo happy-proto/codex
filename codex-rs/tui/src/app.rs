@@ -316,6 +316,7 @@ mod thread_open;
 use thread_open::ThreadOpenState;
 mod thread_rename;
 use thread_rename::RenameOrigin;
+mod thread_name_refresh;
 mod thread_routing;
 mod thread_session_state;
 mod thread_settings;
@@ -713,6 +714,7 @@ pub(crate) struct App {
     account_email_request_id: Option<Box<account_status::AccountEmailRequestId>>,
     rate_limit_hard_stop_generation: u64,
     rate_limit_refresh_state: rate_limit_refresh::RateLimitRefreshState,
+    thread_name_refresh: thread_name_refresh::ThreadNameRefreshState,
     pending_mcp_login_start: Option<PendingMcpLoginStart>,
     // Login ID -> requested server and environment. Retrying one target keeps other logins alive.
     active_mcp_login_ids: HashMap<String, (String, Option<String>)>,
