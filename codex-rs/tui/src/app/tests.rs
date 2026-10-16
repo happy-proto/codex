@@ -9247,6 +9247,7 @@ pub(super) async fn make_test_app_with_channels() -> (
             account_email_request_id: None,
             rate_limit_hard_stop_generation: 0,
             rate_limit_refresh_state: Default::default(),
+            thread_name_refresh: Default::default(),
             pending_mcp_login_start: None,
             active_mcp_login_ids: HashMap::new(),
             pending_toggles: Default::default(),
