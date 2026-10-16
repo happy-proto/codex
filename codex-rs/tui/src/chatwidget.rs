@@ -749,6 +749,7 @@ pub(crate) struct ChatWidget {
     pending_cloud_thread: Option<ThreadId>,
     pub(crate) cloud_task_login: std::sync::Weak<()>,
     thread_name: Option<String>,
+    thread_name_revision: uuid::Uuid,
     thread_rename_block_message: Option<String>,
     active_side_conversation: bool,
     pub(crate) opening_dot: Option<crate::dot::Opening>,
@@ -2195,6 +2196,10 @@ impl ChatWidget {
 
     pub(crate) fn thread_name(&self) -> Option<String> {
         self.thread_name.clone()
+    }
+
+    pub(crate) fn thread_name_revision(&self) -> uuid::Uuid {
+        self.thread_name_revision
     }
 
     /// Returns the current thread's precomputed rollout path.
