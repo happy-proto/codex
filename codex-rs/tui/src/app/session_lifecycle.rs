@@ -948,6 +948,7 @@ impl App {
             session.read_only_history = true;
         }
         self.save_dot_bookmark();
+        self.refresh_generation_speeds(thread_id).await;
         let rendered = self
             .render_thread_snapshot(tui, app_server, thread_id, snapshot, !is_replay_only)
             .await;
