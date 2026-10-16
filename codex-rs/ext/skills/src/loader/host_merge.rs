@@ -295,7 +295,21 @@ fn merge_host_skill_root_snapshots(
     }
 
     let mut seen_paths = HashSet::new();
-    skills.retain(|skill| seen_paths.insert(skill.path_to_skills_md.clone()));
+    let overridden_fork_skills = skills
+        .iter()
+        .filter(|skill| skill.scope != SkillScope::System)
+        .filter(|skill| {
+            matches!(
+                skill.name.as_str(),
+                "open-browser-use" | "open-computer-use"
+            )
+        })
+        .map(|skill| skill.name.clone())
+        .collect::<HashSet<_>>();
+    skills.retain(|skill| {
+        !(skill.scope == SkillScope::System && overridden_fork_skills.contains(&skill.name))
+            && seen_paths.insert(skill.path_to_skills_md.clone())
+    });
     dedup_bundled_skills(&mut skills, system_root, rules);
     let retained_paths = skills
         .iter()
