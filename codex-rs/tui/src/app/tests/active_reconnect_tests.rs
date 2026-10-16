@@ -691,7 +691,7 @@ async fn reconnect_reconciles_offscreen_pending_profile_before_restoring_permiss
         &mut session,
         &mut events,
         connected,
-        CODEX_CLI_VERSION,
+        cli_version(),
     )
     .await?;
     assert!(app.threads.pending_server_profiles.contains_key(&primary));
@@ -1062,14 +1062,8 @@ async fn reconnect_allows_slow_hydration_but_bounds_a_stalled_server() -> Result
                 .restore_user_message_to_composer("unavailable draft".into());
             app.begin_reconnect();
             let mut tui = crate::tui::test_support::make_test_tui()?;
-            app.finish_reconnect(
-                &mut tui,
-                &mut session,
-                &mut events,
-                result?,
-                CODEX_CLI_VERSION,
-            )
-            .await?;
+            app.finish_reconnect(&mut tui, &mut session, &mut events, result?, cli_version())
+                .await?;
             assert!(app.thread_unavailable(id));
             app.handle_tui_event(
                 &mut tui,
