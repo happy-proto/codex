@@ -1,4 +1,4 @@
-//! Test which WebSocket closes switch the session to HTTP.
+//! 验证声明的消息上限触发 HTTP 回退，实际 1009 关闭则终止重发。
 
 use crate::suite::compact::REMOTE_V2_SUMMARY;
 use crate::suite::compact::remote_v2_compaction_response;
@@ -34,7 +34,7 @@ const TURN_STATE_HEADER: &str = "x-codex-turn-state";
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Rejection {
     Oversized,
-    OversizedCompaction,
+    RestartCompaction,
     AdvertisedLimit,
     OversizedWarmup,
     AfterModelMetadata,
@@ -51,12 +51,12 @@ struct GenerationRequest {
 
 /// Transient closes can retry. A classifier rejection ends the turn and the next turn uses WebSocket.
 #[test_case::test_case(Rejection::AdvertisedLimit, 0, 1; "advertised_limit_skips_websocket_upload")]
-#[test_case::test_case(Rejection::Oversized, 1, 1; "size_rejection_before_any_text")]
-#[test_case::test_case(Rejection::OversizedCompaction, 1, 1; "compaction_invalidates_outstanding_prewarm")]
-#[test_case::test_case(Rejection::OversizedWarmup, 0, 1; "size_rejection_during_prewarm")]
-#[test_case::test_case(Rejection::AfterModelMetadata, 2, 0; "size_close_after_model_metadata")]
-#[test_case::test_case(Rejection::AfterRateLimits, 2, 0; "size_close_after_rate_limits")]
-#[test_case::test_case(Rejection::AfterResponseCreated, 2, 0; "size_close_after_response_created")]
+#[test_case::test_case(Rejection::RestartCompaction, 1, 1; "compaction_invalidates_outstanding_prewarm")]
+#[test_case::test_case(Rejection::Oversized, 1, 0; "size_rejection_before_any_text")]
+#[test_case::test_case(Rejection::OversizedWarmup, 1, 0; "size_rejection_during_prewarm")]
+#[test_case::test_case(Rejection::AfterModelMetadata, 1, 0; "size_close_after_model_metadata")]
+#[test_case::test_case(Rejection::AfterRateLimits, 1, 0; "size_close_after_rate_limits")]
+#[test_case::test_case(Rejection::AfterResponseCreated, 1, 0; "size_close_after_response_created")]
 #[test_case::test_case(Rejection::GoingAway, 2, 0; "ordinary_close")]
 #[test_case::test_case(Rejection::Restart, 1, 1; "recovery_after_service_restart")]
 #[tokio::test]
@@ -67,7 +67,7 @@ async fn retry_transport(
 ) -> Result<()> {
     skip_if_no_network!(Ok(()));
     let http = responses::start_mock_server().await;
-    let http_response = if rejection == Rejection::OversizedCompaction {
+    let http_response = if rejection == Rejection::RestartCompaction {
         remote_v2_compaction_response()
     } else {
         sse(vec![ev_response_created("http"), ev_completed("http")])
@@ -101,7 +101,7 @@ async fn retry_transport(
             config.model_provider.stream_max_retries = Some(
                 if matches!(
                     rejection,
-                    Rejection::Restart | Rejection::OversizedCompaction
+                    Rejection::Restart | Rejection::RestartCompaction
                 ) {
                     0
                 } else {
@@ -113,11 +113,11 @@ async fn retry_transport(
     let test = builder.build_with_auto_env(&http).await?;
     if matches!(
         rejection,
-        Rejection::Oversized | Rejection::OversizedCompaction | Rejection::OversizedWarmup
+        Rejection::Oversized | Rejection::RestartCompaction | Rejection::OversizedWarmup
     ) {
         tokio::time::timeout(Duration::from_secs(10), warmup_rx.changed()).await??;
     }
-    let startup_socket = if rejection == Rejection::OversizedCompaction {
+    let startup_socket = if rejection == Rejection::RestartCompaction {
         // Leave startup's socket open while /compact falls back on a different connection.
         let socket = warmup_rx.borrow().expect("startup prewarm");
         test.codex.submit(Op::Compact).await?;
@@ -131,12 +131,12 @@ async fn retry_transport(
         generations.lock().expect("requests").len(),
         expected_ws_generations
     );
-    if expected_posts == 1 && rejection != Rejection::Restart {
+    if expected_posts == 1 && rejection == Rejection::AdvertisedLimit {
         super::assert_fallback_metric(&test, "websocket_message_too_large", "none");
     }
     if matches!(
         rejection,
-        Rejection::Oversized | Rejection::OversizedCompaction | Rejection::Restart
+        Rejection::RestartCompaction | Rejection::Restart
     ) {
         tokio::time::pause();
         tokio::time::advance(Duration::from_mins(5)).await;
@@ -177,13 +177,6 @@ async fn retry_transport(
     }
     let posts = responses::received_responses_requests(&http).await;
     assert_eq!(posts.len(), expected_posts);
-    if rejection == Rejection::Oversized {
-        // The HTTP retry still belongs to the turn that adopted a valid warmup.
-        assert_eq!(
-            posts[0].header(TURN_STATE_HEADER).as_deref(),
-            Some("startup-route")
-        );
-    }
     Ok(())
 }
 
@@ -222,7 +215,7 @@ async fn serve_connection(
         let reject = if warmup {
             if matches!(
                 rejection,
-                Rejection::Oversized | Rejection::OversizedCompaction
+                Rejection::Oversized | Rejection::RestartCompaction
             ) {
                 let metadata = serde_json::json!({
                     "type": "response.metadata",
@@ -258,7 +251,7 @@ async fn serve_connection(
             }
             let code = match rejection {
                 Rejection::GoingAway => CloseCode::Away,
-                Rejection::Restart => CloseCode::Restart,
+                Rejection::Restart | Rejection::RestartCompaction => CloseCode::Restart,
                 _ => CloseCode::Size,
             };
             socket
