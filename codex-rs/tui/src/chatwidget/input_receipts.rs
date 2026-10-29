@@ -109,6 +109,10 @@ impl ChatWidget {
         );
     }
 
+    pub(crate) fn requeue_unsubmitted_user_message(&mut self, client_id: &str) {
+        self.queue_submitted_message(client_id, MessageDelivery::Unsent);
+    }
+
     pub(crate) fn is_pending_startup_prompt(&self, client_id: &str) -> bool {
         self.safety_buffering_source == UserMessageSource::StartupPrompt
             && self.input_queue.pending_user_message_client_id.as_deref() == Some(client_id)
@@ -140,12 +144,17 @@ impl ChatWidget {
         let Some((message, record, source)) = self.take_submitted_message(client_id) else {
             return false;
         };
+        let action = if matches!(&delivery, MessageDelivery::Unsent) {
+            QueuedInputAction::Literal
+        } else {
+            QueuedInputAction::Plain
+        };
         self.input_queue
             .queued_user_messages
             .push_front(QueuedUserMessage {
                 source,
                 delivery,
-                ..message.into()
+                ..QueuedUserMessage::new(message, action)
             });
         self.input_queue
             .queued_user_message_history_records
