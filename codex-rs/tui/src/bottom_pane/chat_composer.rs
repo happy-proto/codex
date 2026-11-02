@@ -40,8 +40,9 @@
 //!
 //! # Mention Menus
 //!
-//! By default, `@` lists plugins, filesystem entries, and skills. Skills are hidden when their
-//! owning plugin is listed. `$` lists individual skills and apps, but not plugins.
+//! By default, `@` lists plugins, filesystem entries, and all skills, including plugin-owned skills.
+//! Selecting a skill inserts its canonical `$name` and binds its path, just like the `$` picker.
+//! `$` lists individual skills and apps, but not plugins.
 //! Cloud threads use the same `$` picker for uploaded and plugin skills with hosted skill URIs.
 //! Disabling `mentions_v2` restores file-only `@` search and adds plugins back to `$`.
 //! Confirmed `$` selections and dispatched slash commands rank future matches within each
@@ -7850,6 +7851,86 @@ mod tests {
                     app_connector_ids: Vec::new(),
                 }]));
             },
+        );
+    }
+
+    #[test]
+    fn plugin_skill_completion_accepts_at_and_dollar_with_path_binding() {
+        for prefix in ['@', '$'] {
+            for key in [KeyCode::Enter, KeyCode::Tab] {
+                for skills_first in [true, false] {
+                    let (mut composer, _rx) = new_test_composer();
+                    composer.set_mentions_v2_enabled(/*enabled*/ true);
+                    composer.set_text_content(format!("{prefix}deploy"), Vec::new(), Vec::new());
+                    let skills = vec![SkillMetadata {
+                        plugin_id: Some("sample@test".to_string()),
+                        ..test_skill_metadata("sample:deploy")
+                    }];
+                    let plugins = vec![PluginCapabilitySummary {
+                        has_skills: true,
+                        ..test_plugin_summary("sample", "Sample plugin")
+                    }];
+                    if skills_first {
+                        composer.set_skill_mentions(Some(skills));
+                        composer.set_plugin_mentions(Some(plugins));
+                    } else {
+                        composer.set_plugin_mentions(Some(plugins));
+                        composer.set_skill_mentions(Some(skills));
+                    }
+
+                    match &composer.popups.active {
+                        ActivePopup::MentionV2(popup) if prefix == '@' => assert_eq!(
+                            popup.selected(),
+                            Some(MentionV2Selection::Tool {
+                                insert_text: "$sample:deploy".to_string(),
+                                path: Some(test_skill_binding("sample:deploy").path),
+                            })
+                        ),
+                        ActivePopup::Skill(popup) if prefix == '$' => assert_eq!(
+                            popup.selected_mention().unwrap().insert_text,
+                            "$sample:deploy"
+                        ),
+                        _ => panic!("expected skill completion for {prefix}deploy"),
+                    }
+
+                    composer.handle_key_event(KeyEvent::new(key, KeyModifiers::NONE));
+                    assert_eq!(composer.current_text(), "$sample:deploy ");
+                    assert_eq!(
+                        composer.mention_bindings(),
+                        vec![test_skill_binding("sample:deploy")]
+                    );
+
+                    let (result, _) = composer
+                        .handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                    assert!(matches!(result, InputResult::Submitted { .. }));
+                    assert_eq!(
+                        composer.take_recent_submission_mention_bindings(),
+                        vec![test_skill_binding("sample:deploy")]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plugin_skill_completion_keeps_plugin_selection_available() {
+        let (mut composer, _rx) = new_test_composer();
+        composer.set_mentions_v2_enabled(/*enabled*/ true);
+        composer.set_skill_mentions(Some(vec![SkillMetadata {
+            plugin_id: Some("sample@test".to_string()),
+            ..test_skill_metadata("sample:deploy")
+        }]));
+        composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
+            has_skills: true,
+            ..test_plugin_summary("sample", "Sample plugin")
+        }]));
+        composer.set_text_content("@sample".to_string(), Vec::new(), Vec::new());
+
+        composer.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(composer.current_text(), "@sample ");
+        assert_eq!(
+            composer.mention_bindings(),
+            vec![test_plugin_binding("sample")]
         );
     }
 
