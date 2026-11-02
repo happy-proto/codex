@@ -842,6 +842,14 @@ impl App {
                 {
                     return;
                 }
+                if let ServerNotification::TurnCompleted(completed) = &notification {
+                    self.maybe_generate_automatic_thread_title(
+                        app_server_client,
+                        thread_id,
+                        &completed.turn,
+                    )
+                    .await;
+                }
                 if self.task_root.is_none() && !background_voice {
                     self.startup_events
                         .push_back(ThreadBufferedEvent::Notification(Box::new(notification)));
