@@ -340,10 +340,10 @@ use self::loaded_threads::find_loaded_subagent_threads_for_primary;
 use self::pending_interactive_replay::PendingInteractiveReplayState;
 pub(crate) use self::platform_actions::WindowsSandboxHost;
 use self::platform_actions::*;
+use self::side_companion::SideCompanion;
 use self::side::SideParentStatus;
 use self::side::SideParentStatusChange;
 use self::side::SideThreadState;
-use self::side_companion::SideCompanion;
 use self::startup_prompts::*;
 pub(crate) use self::thread_events::ThreadInterruptFailure;
 use self::thread_events::*;
@@ -675,6 +675,7 @@ pub(crate) struct App {
     pane_resize: Option<side_pane::PaneResize>,
     passive_link_drag: Option<(ThreadId, Rect)>,
     sidebar_press: Option<side_focus::SidebarPress>,
+    // UI objects stay on the App task while the cross-thread event queue drains history edits.
     primary_thread_id: Option<ThreadId>,
     last_subagent_backfill_attempt: Option<ThreadId>,
     primary_session_configured: Option<ThreadSessionState>,
@@ -1260,7 +1261,7 @@ impl App {
             if let Some(current) = side_pane::layout(self, tui, size.into())
                 && current.passive_thread == painted.passive_thread
                 && let Some(peer) = self.current_displayed_thread_id()
-                && painted.passive.union(painted.focused) == self.workspace_chat_area(size.into())
+                && painted == &current
             {
                 let painted_area = painted.passive;
                 if let Some(link) = self.transcript_link_at(*press) {
@@ -1291,10 +1292,8 @@ impl App {
                     .side_companions
                     .get_mut(&current.passive_thread)
                     .and_then(|pane| {
-                        let draft = &mut pane.display.draft;
-                        draft
-                            .handle_mouse(*press, Default::default())
-                            .then(|| draft.cursor())
+                        let bottom = pane.bottom.as_mut()?;
+                        bottom.handle_composer_mouse(*press).then(|| bottom.composer_cursor())
                     });
                 if let Err(err) = self.toggle_side_conversation(tui, app_server).await {
                     self.chat_widget.add_error_message(err.to_string());

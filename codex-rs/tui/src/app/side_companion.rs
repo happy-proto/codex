@@ -24,6 +24,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 pub(super) struct SideCompanion {
+    pub(super) bottom: Option<Box<crate::bottom_pane::BottomPane>>,
     pub(super) display: CapturedSideDisplay,
     pub(super) cells: Vec<Arc<dyn HistoryCell>>,
     pub(super) view: TranscriptView,
@@ -95,6 +96,7 @@ impl SideCompanion {
         }
         view.transcript_view.document_links = false;
         Self {
+            bottom: Some(view.chat_widget.take_parked_bottom_pane()),
             display,
             parked_tail: view.transcript_cells.len(),
             cells: std::mem::take(&mut view.transcript_cells),
@@ -105,6 +107,7 @@ impl SideCompanion {
 
     pub(super) fn empty(cwd: PathBuf) -> Self {
         Self {
+            bottom: None,
             display: CapturedSideDisplay {
                 rendered_completion_turn_ids: Default::default(),
                 generated_images: Default::default(),

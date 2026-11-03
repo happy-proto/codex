@@ -572,7 +572,7 @@ impl App {
                     &app_server_target,
                     config.features.enabled(Feature::DaemonUpdates),
                     app_server.server_codex_home(),
-                    CODEX_CLI_VERSION,
+                    cli_version(),
                     app_server.server_version(),
                     /*last_shown*/ None,
                 )
@@ -628,6 +628,7 @@ impl App {
             .start_dynamic_tool_mcp(
                 config.clone(),
                 local_settings.workspace_enabled(&config),
+                config.features.enabled(Feature::TuiTaskMcp),
                 saved_openings
                     .tx
                     .for_connection(app_server.backend_id(), initial_generation),
@@ -635,7 +636,7 @@ impl App {
             )
             .await
         {
-            tracing::warn!(%error, "TUI task delegation is unavailable without its MCP server");
+            tracing::warn!(%error, "TUI MCP tools are unavailable");
         }
         let mut provider_writes = HashMap::new();
         let model_catalog = Arc::new(
@@ -1107,7 +1108,7 @@ See the Codex keymap documentation for supported actions and examples."
         });
         let runtime_keymap = startup_try!(runtime_keymap);
         #[cfg(not(debug_assertions))]
-        let upgrade_version = crate::updates::get_upgrade_version(&config);
+        crate::updates::start_update_check(&config, app_event_tx.clone());
 
         let agents_overview =
             agents_overview::AgentsOverviewState::new(local_settings.tui.agents_overview_grouping);
@@ -1224,6 +1225,7 @@ See the Codex keymap documentation for supported actions and examples."
             account_email_request_id: None,
             rate_limit_hard_stop_generation: 0,
             rate_limit_refresh_state: Default::default(),
+            thread_name_refresh: Default::default(),
             pending_mcp_login_start: None,
             active_mcp_login_ids: HashMap::new(),
             pending_plugin_enabled_writes: HashMap::new(),
@@ -1250,10 +1252,10 @@ See the Codex keymap documentation for supported actions and examples."
             app.recap.note_focus_lost(Instant::now());
         }
         let _ =
-            app.initialize_server_version_notice(CODEX_CLI_VERSION, app_server.server_version());
+            app.initialize_server_version_notice(cli_version(), app_server.server_version());
         if initial_server_version_notice.is_none() {
             app.update_server_version_overview_notice(
-                CODEX_CLI_VERSION,
+                cli_version(),
                 /*server_version*/ None,
             );
         }
@@ -1422,29 +1424,10 @@ See the Codex keymap documentation for supported actions and examples."
         let mut cloud_environment_picker: Option<
             futures::future::LocalBoxFuture<'static, crate::bottom_pane::SelectionViewParams>,
         > = None;
+        let mut generation_speed_poll = tokio::time::interval(Duration::from_secs(1));
+        generation_speed_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut waiting_for_initial_session_configured = wait_for_initial_session_configured;
         let mut waiting_for_initial_session_header = true;
-
-        #[cfg(not(debug_assertions))]
-        let pre_loop_exit_reason = if let Some(latest_version) = upgrade_version {
-            let control = Box::pin(app.handle_event(
-                tui,
-                &mut app_server,
-                AppEvent::InsertHistoryCell(Box::new(UpdateAvailableHistoryCell::new(
-                    latest_version,
-                    crate::update_action::get_update_action(),
-                ))),
-            ))
-            .await;
-            match startup_try!(control) {
-                AppRunControl::Continue => None,
-                AppRunControl::Exit(exit_reason) => Some(exit_reason),
-            }
-        } else {
-            None
-        };
-        #[cfg(debug_assertions)]
-        let pre_loop_exit_reason: Option<ExitReason> = None;
 
         let mut backends =
             super::backend_sessions::BackendSessions::from_initial(app_server, other_backends);
@@ -1468,6 +1451,9 @@ See the Codex keymap documentation for supported actions and examples."
             loop {
                 if managed_worktree.is_none() {
                     app.release_abandoned_startup(&mut backends).await;
+                }
+                if tui.program_resume.is_some() && !app.reconnect.offline {
+                    tui.update_program_resume(app.program_resume_target());
                 }
                 let displayed_session = backends.displayed;
                 let displayed_owner = backends.displayed_owner();
@@ -1679,7 +1665,12 @@ See the Codex keymap documentation for supported actions and examples."
                 let can_read_terminal =
                     app.can_read_terminal_after_thread_switch(tui, &app_event_rx);
                 let thread_view = app.thread_views.current_mut();
+                let thread_name_poll_deadline = app.thread_name_poll_deadline();
                 let control = select! {
+                _ = generation_speed_poll.tick(), if app.has_live_generation_speed_target() => {
+                    app.refresh_live_generation_speed();
+                    AppRunControl::Continue
+                }
                     // Leave the previous frame visible and let other app work run between batches.
                     Some(transition) = std::future::ready(app.pending_input_drain), if app.pending_input_drain.is_some() => {
                         app.finish_thread_input_drain(tui, transition);
@@ -1956,7 +1947,7 @@ See the Codex keymap documentation for supported actions and examples."
                             }
                             Err(_) if reconnect_owner != displayed_owner => {}
                             Ok(connected) => {
-                                if let Err(err) = app.finish_reconnect(tui, backends.session_at_mut(displayed_session), &mut app_event_rx, connected, CODEX_CLI_VERSION).await {
+                            if let Err(err) = app.finish_reconnect(tui, backends.session_at_mut(displayed_session), &mut app_event_rx, connected, cli_version()).await {
                                     break Err(err);
                                 }
                                 backends.resume_events(displayed_owner);
@@ -2039,6 +2030,15 @@ See the Codex keymap documentation for supported actions and examples."
                         }
                         AppRunControl::Continue
                     }
+                () = async {
+                    match thread_name_poll_deadline {
+                        Some(deadline) => tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    app.refresh_current_thread_name(backends.session_at(displayed_session));
+                    AppRunControl::Continue
+                }
                     () = async {
                         match title_refresh {
                             Some(deadline) => {
@@ -2101,7 +2101,6 @@ See the Codex keymap documentation for supported actions and examples."
                     }
                     AppRunControl::Exit(reason) => break Ok(reason),
                 }
-            }
         };
         // Let the pending terminal poll unwind while the app server shuts down.
         tui.pause_events();
