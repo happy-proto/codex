@@ -103,6 +103,7 @@ enum RenderContent {
 
 /// Shared scrolling and interaction state for compact and detailed transcript presentations.
 pub(crate) struct TranscriptView {
+    workspace_completion: Option<EntryKey>,
     pub(crate) image_protocol: Option<crate::pets::ImageProtocol>,
     pub(crate) cell_size: Option<(u32, u32)>,
     pub(crate) bidi_layout: bool,
@@ -151,6 +152,7 @@ pub(crate) struct TranscriptView {
 impl Default for TranscriptView {
     fn default() -> Self {
         Self {
+            workspace_completion: None,
             image_protocol: None,
             cell_size: None,
             bidi_layout: false,

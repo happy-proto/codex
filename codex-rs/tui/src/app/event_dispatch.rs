@@ -163,6 +163,7 @@ impl App {
                     | AppEvent::SidebarDocumentLoaded { .. }
                     | AppEvent::SidebarFilesLoaded { .. }
                     | AppEvent::SavedSideChatsLoaded { .. }
+                    | AppEvent::SideProjectionEvent { .. }
                     | AppEvent::SideReplayFinished(_)
                     | AppEvent::ResetTranscriptForThreadSwitch
                     | AppEvent::ResetTranscriptForThreadSwitchPreservingScreen
@@ -1153,20 +1154,22 @@ impl App {
                 self.begin_thread_switch_history_replay_buffer();
             }
             AppEvent::ParkSideCompanion { pair, thread_id, stream, display } => {
-                if self.threads.side_threads.contains_key(&pair)
-                    || self.threads.sidebars.get(&self.primary_thread_id)
-                        .is_some_and(|pane| pane.agents.detail == Some(pair))
-                {
+                if let Some(pending) = self.pending_side_composers.remove(&thread_id)
+                    && (self.threads.side_threads.contains_key(&pair)
+                         || self.threads.sidebars.get(&self.primary_thread_id)
+                             .is_some_and(|pane| pane.agents.detail == Some(pair)))
+                 {
+                    let mut bottom = pending.bottom;
+                    if let Some(channel) = self.threads.thread_event_channels.get(&thread_id) {
+                        bottom.set_workspace_status(channel.store.lock().await.workspace_status());
+                    }
                     let thread_view = self.thread_views.current_mut();
                     thread_view.transcript_view.sync_history_tail(&thread_view.transcript_cells);
-                    let mut answer = None;
                     if let Some(stream) = stream {
                         let cells = &mut thread_view.transcript_cells;
                         let (start, replacement): (_, Arc<dyn HistoryCell>) = match stream {
-                            CapturedSideStream::Answer { cell, item } => {
-                                let start = trailing_run_start::<history_cell::AgentMessageCell>(cells);
-                                answer = item.map(|item| super::side_companion::SideAnswer::new(item, start));
-                                (start, cell)
+                            CapturedSideStream::Answer(cell) => {
+                                (trailing_run_start::<history_cell::AgentMessageCell>(cells), cell)
                             }
                             CapturedSideStream::Plan(cell) => {
                                 (trailing_run_start::<history_cell::ProposedPlanStreamCell>(cells), cell)
@@ -1177,12 +1180,16 @@ impl App {
                         cells.splice(range, [replacement]);
                     }
                     thread_view.transcript_view.document_links = false;
+                    let commit_ticks = pending.projection.as_ref().is_some_and(|widget| widget.has_side_stream())
+                        || self.background_voice.as_ref().is_some_and(|owner| owner.thread_id() == Some(thread_id) && owner.has_side_stream());
                     self.threads.side_companions.insert(thread_id, SideCompanion {
+                        route: pending.route,
+                        projection: pending.projection,
+                        commit_ticks,
+                        bottom,
                         display,
-                        parked_tail: thread_view.transcript_cells.len(),
                         cells: std::mem::take(&mut thread_view.transcript_cells),
                         view: std::mem::take(&mut thread_view.transcript_view),
-                        answer,
                     });
                 }
             }
@@ -1274,6 +1281,11 @@ impl App {
                 self.insert_recovered_history_cell(tui, cell, &order);
             }
             AppEvent::CompleteBackgroundCommand(cell) => self.complete_background_command(tui, cell),
+            AppEvent::SideProjectionEvent { route, event } => {
+                self.handle_side_projection_event(route, *event);
+                tui.frame_requester().schedule_frame();
+            }
+            AppEvent::SideCommandCompleted(_) => {}
             AppEvent::TurnTipReady { thread_id, turn_id } => {
                 self.threads.turn_tips.ready(thread_id, &turn_id, self.thread_views.current_mut().transcript_cells.last());
                 tui.frame_requester().schedule_frame();
