@@ -654,6 +654,7 @@ impl App {
         self.conversation_frame = Default::default();
         self.statusline_picker = None;
         chat_widget.inherit_view_transition_key_guard(&mut self.chat_widget);
+        chat_widget.generation_speeds = std::mem::take(&mut self.chat_widget.generation_speeds);
         chat_widget.fork_in_progress = self.chat_widget.fork_in_progress;
         self.pending_right_click_paste = None;
         self.chat_widget.cancel_image_paste();

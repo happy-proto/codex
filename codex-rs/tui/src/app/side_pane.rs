@@ -1,19 +1,25 @@
+use std::time::Duration;
+use ratatui::widgets::StatefulWidgetRef;
+use crate::tui::FrameRequester;
+use crate::bottom_pane::StatusLineFocus;
+use crate::bottom_pane::FooterLayout;
 //! Lay out paired conversations and handle pointer resizing for both workspace dividers.
 
 use super::App;
+use super::agents_overview::AGENTS_OVERVIEW_VIEW_ID;
 use super::side_companion::SideCompanion;
 use super::sidebar;
 use super::sidebar::PaneFocus;
 use super::sidebar::SidebarContent;
 use super::sidebar::SidebarLayout;
-use crate::bottom_pane::FooterLayout;
-use crate::bottom_pane::StatusLineFocus;
+use crate::bottom_pane::CommandPopupPlacement;
+use crate::bottom_pane::ComposerGap;
+use crate::bottom_pane::ComposerRenderOptions;
 use crate::custom_terminal::Frame;
 use crate::legacy_core::config::edit::ConfigEdit;
 use crate::legacy_core::config::edit::ConfigEditsBuilder;
 use crate::local_settings::LocalSettings;
 use crate::render::renderable::Renderable;
-use crate::tui::FrameRequester;
 use crate::tui::Tui;
 use crate::tui::TuiEvent;
 use codex_protocol::ThreadId;
@@ -28,8 +34,6 @@ use crossterm::event::MouseEventKind::Up;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
-use ratatui::widgets::StatefulWidgetRef;
-use std::time::Duration;
 
 pub(super) const GAP: u16 = 1;
 pub(super) const MIN_SPLIT_WIDTH: u16 = 100;
@@ -131,6 +135,7 @@ pub(super) struct SidePaneLayout {
     pub(super) passive: Rect,
     pub(super) divider: u16,
     pub(super) tab_strip: Rect,
+    pub(super) footer: Rect,
 }
 
 /// The settled chat split used to check pointer events against the last painted frame.
@@ -184,6 +189,39 @@ pub(super) fn pair_layout(
                 .filter(|(_, agent)| *agent == child)
                 .map(|(parent, _)| parent)
         })?;
+    let area = Rect::new(
+        parent.x,
+        parent.y,
+        sidebar.right() - parent.x,
+        parent.height,
+    );
+    let width = area.width.saturating_sub(2);
+    let hint = app.prompt_navigation_footer(width).or_else(|| {
+        app.transcript_view.footer_with_navigation(
+            width,
+            crate::motion::MotionMode::from_animations_enabled(app.local_settings.tui.animations),
+            "esc latest",
+        )
+    });
+    let height = area.height.saturating_sub(1).min(
+        app.chat_widget.shared_status_height(area.width).max(1)
+            + hint
+                .as_ref()
+                .map_or(1, |footer| footer.text.height().max(1) as u16),
+    );
+    let footer = Rect {
+        y: area.bottom() - height,
+        height,
+        ..area
+    };
+    let parent = Rect {
+        height: parent.height - height,
+        ..parent
+    };
+    let sidebar = Rect {
+        height: sidebar.height.saturating_sub(height),
+        ..sidebar
+    };
     let [tab_strip, sidebar] = tab_and_body(sidebar);
     let (focused, passive, passive_thread) = if active == child {
         (sidebar, parent, owner)
@@ -198,6 +236,7 @@ pub(super) fn pair_layout(
         passive,
         passive_thread,
         tab_strip,
+        footer,
         divider: parent.right(),
     })
 }
@@ -540,6 +579,77 @@ impl SidePaneLayout {
         companion: &mut SideCompanion,
         frame: &mut Frame<'_>,
         settings: &LocalSettings,
+        frames: &crate::tui::FrameRequester,
+        watch_only: bool,
+    ) {
+        if watch_only || companion.bottom.is_none() {
+            self.paint_companion_without_composer(companion, frame, settings, frames, watch_only);
+            return;
+        }
+        companion.flush_answer();
+        let bottom = companion.bottom.as_mut().expect("parked composer");
+        let area = Rect {
+            width: settings.conversation_width(self.passive.width),
+            ..self.passive
+        };
+        let completion = companion.cells.last().and_then(|cell| {
+            cell.as_any()
+                .downcast_ref::<crate::history_cell::FinalMessageSeparator>()
+        });
+        let hide_completion = bottom.set_workspace_completion(completion);
+        companion
+            .view
+            .set_workspace_completion(&companion.cells, hide_completion);
+        let gap = ComposerGap::default();
+        let bottom = bottom.parked_renderable(ComposerRenderOptions {
+            shared_footer: Some(Rect::default()),
+            passive: true,
+            separate_status_line: true,
+            composer_gap: Some(&gap),
+            max_height: Some(composer_height_limit(area.height)),
+            command_popup_placement: CommandPopupPlacement::Hidden,
+            ..Default::default()
+        });
+        let bottom_height = if watch_only {
+            0
+        } else {
+            bottom.desired_height(area.width).min(area.height)
+        };
+        let above = area.height - bottom_height;
+        let transcript = Rect {
+            height: above,
+            ..area
+        };
+        crate::markdown_render::preferences::with_visible_local_paths(|| {
+            companion.view.render_parked(
+                transcript,
+                frame.buffer,
+                &companion.cells,
+                companion.display.active.as_deref(),
+                &companion.display.auxiliary,
+                settings.tui.collapse_turn_details,
+            );
+        });
+        frame
+            .image_placements
+            .extend(companion.view.image_placements());
+
+        let composer = Rect {
+            y: area.y + above,
+            height: bottom_height,
+            ..area
+        };
+        if !watch_only {
+            bottom.render(composer, frame.buffer);
+        }
+    }
+
+    /// Paint the divider, retained transcript and draft without claiming the terminal cursor.
+    fn paint_companion_without_composer(
+        &self,
+        companion: &mut SideCompanion,
+        frame: &mut Frame<'_>,
+        settings: &LocalSettings,
         frames: &FrameRequester,
         watch_only: bool,
     ) {
@@ -636,7 +746,7 @@ impl SidePaneLayout {
 
 pub(super) fn paint_divider(
     frame: &mut Frame<'_>,
-    divider: u16,
+    divider: Rect,
     drag: Option<DividerDrag>,
     highlight_divider: bool,
 ) {
@@ -644,7 +754,7 @@ pub(super) fn paint_divider(
     // of retained pixels can erase the rest of that terminal row.
     let guide = drag
         .filter(|drag| drag.guide_only)
-        .map_or(divider, |drag| match drag.target {
+        .map_or(divider.x, |drag| match drag.target {
             ResizeTarget::CommandCenter => drag.screen.x + drag.width,
             ResizeTarget::Sidebar { .. } => drag.screen.right() - drag.width - GAP,
         });
@@ -653,12 +763,12 @@ pub(super) fn paint_divider(
     } else {
         ratatui::style::Style::default().dim()
     };
-    for y in frame.area().y..frame.area().bottom() {
-        let x = if guide != divider
+    for y in divider.y..divider.bottom() {
+        let x = if guide != divider.x
             && frame.image_placements.iter().any(|image| {
                 (image.area.y..image.area.bottom()).contains(&y) && guide < image.area.right()
             }) {
-            divider
+            divider.x
         } else {
             guide
         };
