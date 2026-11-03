@@ -185,6 +185,7 @@ impl App {
         self.bind_thread_view(thread_id);
         let chat_widget = &mut self.thread_views.current_mut().chat_widget;
         chat_widget.inherit_view_transition_key_guard(&mut previous);
+        chat_widget.generation_speeds = std::mem::take(&mut previous.generation_speeds);
         chat_widget.fork_in_progress = previous.fork_in_progress;
         // Transfer the last-written terminal title to the replacement widget
         // so it knows what OSC title is currently displayed. Without this, the

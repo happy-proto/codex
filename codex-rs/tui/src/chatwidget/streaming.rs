@@ -4,6 +4,7 @@
 //! cells, commit ticks, and interrupt deferral.
 
 use super::*;
+#[cfg(test)]
 use crate::app_event::CapturedSideDisplay;
 use crate::app_event::CapturedSideStream;
 use crate::app_event::CapturedSideWork;
@@ -269,6 +270,17 @@ impl ChatWidget {
             self.status_state.current_status.details_max_lines,
         );
         self.status_state.pending_status_indicator_restore = false;
+    }
+
+    pub(crate) fn set_workspace_completion(
+        &mut self,
+        completion: Option<&history_cell::FinalMessageSeparator>,
+    ) -> bool {
+        self.bottom_pane.set_workspace_completion(completion)
+    }
+
+    pub(crate) fn take_parked_bottom_pane(&mut self) -> Box<crate::bottom_pane::BottomPane> {
+        self.bottom_pane.take_for_side()
     }
 
     /// Capture at handoff, while links and visualization directives still have the outgoing cwd.
