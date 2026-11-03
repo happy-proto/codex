@@ -6,14 +6,16 @@ use super::sidebar::PaneFocus;
 use super::sidebar::SidebarContent;
 use super::sidebar::SidebarLayout;
 use super::thread_views::ThreadView;
-use crate::bottom_pane::FooterLayout;
+use crate::bottom_pane::CommandPopupPlacement;
+use crate::bottom_pane::ComposerGap;
+use crate::bottom_pane::ComposerRenderOptions;
 use crate::bottom_pane::StatusLineFocus;
 use crate::custom_terminal::Frame;
+use crate::tui::FrameRequester;
 use crate::legacy_core::config::edit::ConfigEdit;
 use crate::legacy_core::config::edit::ConfigEditsBuilder;
 use crate::local_settings::LocalSettings;
 use crate::render::renderable::Renderable;
-use crate::tui::FrameRequester;
 use crate::tui::Tui;
 use crate::tui::TuiEvent;
 use codex_protocol::ThreadId;
@@ -28,7 +30,6 @@ use crossterm::event::MouseEventKind::Up;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
-use ratatui::widgets::WidgetRef;
 use std::time::Duration;
 
 pub(super) const GAP: u16 = 1;
@@ -131,6 +132,7 @@ pub(super) struct SidePaneLayout {
     pub(super) passive: Rect,
     pub(super) divider: u16,
     pub(super) tab_strip: Rect,
+    pub(super) footer: Rect,
 }
 
 /// The settled chat split used to check pointer events against the last painted frame.
@@ -184,6 +186,39 @@ pub(super) fn pair_layout(
                 .filter(|(_, agent)| *agent == child)
                 .map(|(parent, _)| parent)
         })?;
+    let area = Rect::new(
+        parent.x,
+        parent.y,
+        sidebar.right() - parent.x,
+        parent.height,
+    );
+    let width = area.width.saturating_sub(2);
+    let hint = app.prompt_navigation_footer(width).or_else(|| {
+        app.transcript_view.footer_with_navigation(
+            width,
+            crate::motion::MotionMode::from_animations_enabled(app.local_settings.tui.animations),
+            "esc latest",
+        )
+    });
+    let height = area.height.saturating_sub(1).min(
+        app.chat_widget.shared_status_height(area.width).max(1)
+            + hint
+                .as_ref()
+                .map_or(1, |footer| footer.text.height().max(1) as u16),
+    );
+    let footer = Rect {
+        y: area.bottom() - height,
+        height,
+        ..area
+    };
+    let parent = Rect {
+        height: parent.height - height,
+        ..parent
+    };
+    let sidebar = Rect {
+        height: sidebar.height.saturating_sub(height),
+        ..sidebar
+    };
     let [tab_strip, sidebar] = tab_and_body(sidebar);
     let (focused, passive, passive_thread) = if active == child {
         (sidebar, parent, owner)
@@ -196,6 +231,7 @@ pub(super) fn pair_layout(
         passive,
         passive_thread,
         tab_strip,
+        footer,
         divider: parent.right(),
     })
 }
@@ -548,79 +584,42 @@ impl SidePaneLayout {
         };
         peer.resize_owned_conversation(area.width);
         peer.sync_owned_transcript(area.width, settings, keymap);
-        let widget = &peer.chat_widget;
-        let view = &mut peer.transcript_view;
-        // Keep the live composer's bottom hint row blank on the inactive side.
-        let hint_rows = 1;
-        let composer_height = if watch_only {
-            0
-        } else {
-            area.height.saturating_sub(hint_rows).min(3)
-        };
-        let available = area.height - composer_height;
-        let footer = FooterLayout::new(
-            Some(composer_height_limit(area.height)),
-            hint_rows,
-            /*priority_hint_rows*/ hint_rows,
-        );
-        let status = widget.status_line_content().filter(|_| !watch_only);
-        let wanted_status = status.map_or(0, |status| {
-            status.height(footer.status_bounds(area.width, available))
+        let completion = peer.transcript_cells.last().and_then(|cell| {
+            cell.as_any().downcast_ref::<crate::history_cell::FinalMessageSeparator>()
         });
-        let footer = footer.allocate(available, wanted_status);
-        let above = available - footer.height();
-        let mut transcript = Rect {
-            height: above.saturating_sub(1),
-            ..area
-        };
-        if let Some((indicator, timer)) = widget.side_work() {
-            let row = indicator.with_timer(timer);
-            let height = row.desired_height(area.width).min(transcript.height);
-            if height > 0 {
-                transcript.height -= height;
-                let status_area = Rect::new(area.x, transcript.bottom(), area.width, height);
-                row.render(status_area, frame.buffer);
-                frames.schedule_frame_in(Duration::from_secs(1));
-            }
-        }
+        let widget = &mut peer.chat_widget;
+        let hide_completion = widget.bottom_pane.set_workspace_completion(completion) && !watch_only;
+        let view = &mut peer.transcript_view;
+        view.set_workspace_completion(&peer.transcript_cells, hide_completion);
+
+        let gap = ComposerGap::default();
+        let bottom = widget.bottom_pane.parked_renderable(ComposerRenderOptions {
+            shared_footer: Some(Rect::default()),
+            passive: true,
+            separate_status_line: true,
+            composer_gap: Some(&gap),
+            max_height: Some(composer_height_limit(area.height)),
+            command_popup_placement: CommandPopupPlacement::Hidden,
+            ..Default::default()
+        });
+        let bottom_height = if watch_only { 0 } else { bottom.desired_height(area.width).min(area.height) };
+        let transcript = Rect { height: area.height - bottom_height, ..area };
         crate::markdown_render::preferences::with_visible_local_paths(|| {
             view.render_passive(transcript, frame.buffer, &peer.transcript_cells);
         });
         frame.image_placements.extend(view.image_placements());
-
-        let composer = Rect {
-            y: area.y + above,
-            height: composer_height,
-            ..area
-        };
-        frame
-            .buffer
-            .set_style(composer, crate::style::quiet_workspace_style());
-        let inset = u16::from(composer_height > 1);
-        let text_area = Rect::new(
-            composer.x.saturating_add(/*rhs*/ 2),
-            composer.y + inset,
-            composer.width.saturating_sub(/*rhs*/ 2),
-            composer_height - inset,
-        );
-        let (prompt, textarea) = widget.side_draft();
-        if !text_area.is_empty() {
-            frame.buffer[(composer.x, text_area.y)].set_symbol(prompt);
+        if bottom_height > 0 {
+            bottom.render(Rect { y: transcript.bottom(), height: bottom_height, ..area }, frame.buffer);
         }
-        WidgetRef::render_ref(&textarea, text_area, frame.buffer);
-        if let Some(status) = status {
-            status.render(
-                footer.status_area(area),
-                frame.buffer,
-                StatusLineFocus::Unfocused,
-            );
+        if widget.is_agent_turn_running() {
+            frames.schedule_frame_in(Duration::from_secs(1));
         }
     }
 }
 
 pub(super) fn paint_divider(
     frame: &mut Frame<'_>,
-    divider: u16,
+    divider: Rect,
     drag: Option<DividerDrag>,
     highlight_divider: bool,
 ) {
@@ -628,7 +627,7 @@ pub(super) fn paint_divider(
     // of retained pixels can erase the rest of that terminal row.
     let guide = drag
         .filter(|drag| drag.guide_only)
-        .map_or(divider, |drag| match drag.target {
+        .map_or(divider.x, |drag| match drag.target {
             ResizeTarget::CommandCenter => drag.screen.x + drag.width,
             ResizeTarget::Sidebar { .. } => drag.screen.right() - drag.width - GAP,
         });
@@ -637,12 +636,12 @@ pub(super) fn paint_divider(
     } else {
         ratatui::style::Style::default().dim()
     };
-    for y in frame.area().y..frame.area().bottom() {
-        let x = if guide != divider
+    for y in divider.y..divider.bottom() {
+        let x = if guide != divider.x
             && frame.image_placements.iter().any(|image| {
                 (image.area.y..image.area.bottom()).contains(&y) && guide < image.area.right()
             }) {
-            divider
+            divider.x
         } else {
             guide
         };
