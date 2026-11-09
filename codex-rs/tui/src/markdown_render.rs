@@ -108,6 +108,7 @@ pub(crate) use inline_directives::followup_labels;
 pub(crate) use list_spacing::ListSpacing;
 use list_spacing::UniformList;
 use local_links::is_local_path_like_link;
+use local_links::local_link_url;
 use local_links::render_local_link_target;
 pub(crate) use streaming::StreamingMarkdownRender;
 pub(crate) use streaming::render_streaming_markdown_lines_with_width_and_cwd;
@@ -2481,12 +2482,24 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             };
             let mut target_width = 0;
             if has_label || link.verbatim_destination {
-                target_width =
-                    self.push_link_label(link.local_label, label_is_target.then_some(target_style));
+                let label_link = (formatted_path
+                    && !label_is_target
+                    && local_link_url(&link.destination, self.cwd.as_deref()).is_some())
+                .then_some((link.destination.as_str(), link.source));
+                target_width = self.push_link_label(
+                    link.local_label,
+                    label_is_target.then_some(target_style),
+                    label_link,
+                );
             }
             if label_is_target {
                 if let Some(path) = sidebar_file_link(&link.destination) {
-                    self.annotate_document_target(path, link.source, target_width);
+                    self.annotate_document_target(
+                        path,
+                        &link.destination,
+                        link.source,
+                        target_width,
+                    );
                 }
             } else if link.verbatim_destination
                 || (!link.has_visible_label && markdown_destination(&link.destination).is_some())
@@ -2527,7 +2540,18 @@ impl<'a, 'policy> Writer<'a, 'policy> {
     }
 
     // Annotate the full target once, even when its label contains multiple styled spans.
-    fn annotate_document_target(&mut self, path: FileLink, source: LinkSource, width: usize) {
+    fn annotate_document_target(
+        &mut self,
+        path: FileLink,
+        destination: &str,
+        source: LinkSource,
+        width: usize,
+    ) {
+        let terminal_file = if preferences::document_links_enabled() {
+            None
+        } else {
+            local_link_url(destination, self.cwd.as_deref())
+        };
         let (line, columns) = if let Some(cell) = self
             .table_state
             .as_mut()
@@ -2542,7 +2566,8 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         };
         if let Some(line) = line {
             let end = columns.measure(line, span_width);
-            let mut link = TerminalHyperlink::document(end - width..end, path);
+            let mut link = TerminalHyperlink::document(end - width..end, path)
+                .with_terminal_file(terminal_file);
             link.source = source;
             line.hyperlinks.push(link);
         }
@@ -2568,7 +2593,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         if let Some(link) = sidebar_file_link(destination) {
             let width = span_width(&span);
             self.push_inline_span(span);
-            self.annotate_document_target(link, source, width);
+            self.annotate_document_target(link, destination, source, width);
             return;
         }
         let mut target = HyperlinkLine::default();
@@ -2591,6 +2616,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         &mut self,
         label: Vec<(Span<'static>, Vec<crate::markdown_copy::Inline>)>,
         target_style: Option<Style>,
+        label_link: Option<(&str, usize)>,
     ) -> usize {
         // A plain filename copies literally. If the author formatted any part of the
         // label, keep the copy marks for the entire label, including partial selections.
@@ -2611,7 +2637,11 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 }
             }
             let previous = std::mem::replace(&mut self.copy_inline, inline);
-            self.push_inline_span(span);
+            if let Some((destination, source)) = label_link {
+                self.push_link_target(span, destination, source);
+            } else {
+                self.push_inline_span(span);
+            }
             self.copy_inline = previous;
         }
         width
@@ -2630,7 +2660,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             if text.contains('\n') {
                 link.local_target_display = None;
                 let label = std::mem::take(&mut link.local_label);
-                self.push_link_label(label, /*target_style*/ None);
+                self.push_link_label(label, /*target_style*/ None, /*label_link*/ None);
                 return false;
             }
             self.line_ends_with_local_link_target = false;
