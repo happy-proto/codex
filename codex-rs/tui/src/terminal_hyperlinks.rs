@@ -85,6 +85,7 @@ pub(crate) struct TerminalHyperlink {
     pub(crate) destination: String,
     destination_kind: DestinationKind,
     pub(crate) source: LinkSource,
+    terminal_file_destination: Option<String>,
 }
 
 // Rendering equality excludes source provenance, which can differ between streaming and full renders.
@@ -93,6 +94,7 @@ impl PartialEq for TerminalHyperlink {
         self.columns == other.columns
             && self.destination == other.destination
             && self.destination_kind == other.destination_kind
+            && self.terminal_file_destination == other.terminal_file_destination
     }
 }
 
@@ -231,6 +233,7 @@ impl TerminalHyperlink {
             destination,
             destination_kind: DestinationKind::Web,
             source: LinkSource::default(),
+            terminal_file_destination: None,
         }
     }
 
@@ -271,6 +274,7 @@ impl TerminalHyperlink {
             destination: url.into(),
             destination_kind: DestinationKind::TrustedFile,
             source: LinkSource::default(),
+            terminal_file_destination: None,
         })
     }
 
@@ -283,6 +287,7 @@ impl TerminalHyperlink {
             destination: file.0.to_string(),
             destination_kind: DestinationKind::TrustedFile,
             source: LinkSource::default(),
+            terminal_file_destination: None,
         }
     }
 
@@ -292,6 +297,7 @@ impl TerminalHyperlink {
             destination: id.to_string(),
             destination_kind: DestinationKind::Agent(id),
             source: LinkSource::default(),
+            terminal_file_destination: None,
         }
     }
 
@@ -308,7 +314,13 @@ impl TerminalHyperlink {
             destination: link.path,
             destination_kind: DestinationKind::Document(link.location),
             source: LinkSource::default(),
+            terminal_file_destination: None,
         }
+    }
+
+    pub(crate) fn with_terminal_file(mut self, destination: Option<Url>) -> Self {
+        self.terminal_file_destination = destination.map(|url| url.to_string());
+        self
     }
 
     pub(crate) fn is_document(&self) -> bool {
@@ -360,13 +372,17 @@ impl TerminalHyperlink {
             destination: format!("codex-dot-replies:{message}"),
             destination_kind: DestinationKind::DotExchange,
             source: LinkSource::default(),
+            terminal_file_destination: None,
         }
     }
 
     pub(crate) fn terminal_destination(&self) -> Option<String> {
         match self.destination_kind {
-            DestinationKind::Document(_) | DestinationKind::Agent(_) => None,
-            DestinationKind::DotExchange => None,
+            DestinationKind::Agent(_) | DestinationKind::DotExchange => None,
+            DestinationKind::Document(_) => self
+                .terminal_file_destination
+                .as_deref()
+                .and_then(trusted_file_destination),
             DestinationKind::Web => web_destination(&self.destination),
             DestinationKind::TrustedFile => trusted_file_destination(&self.destination),
         }
