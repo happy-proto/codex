@@ -225,7 +225,7 @@ mod tests {
             marketplace_load_errors: Vec::new(),
         };
 
-        let mentions = plugin_mentions_from_installed_response(response, crate::ThreadParamsMode::Local);
+        let mentions = plugin_mentions_from_installed_response(response, crate::ThreadParamsMode::Embedded);
         assert_eq!(
             mentions
                 .iter()
