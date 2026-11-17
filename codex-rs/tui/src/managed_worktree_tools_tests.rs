@@ -50,6 +50,7 @@ async fn start_server(
             config.clone(),
             /*source_config*/ Default::default(),
             /*workspace_enabled*/ false,
+            /*task_tools_enabled*/ true,
             crate::app_event_sender::AppEventSender::new(events),
             status,
         )
