@@ -231,6 +231,12 @@ impl PreparedResumeAction {
         // The resumed screen has a new keyboard stack entry with only the base flags.
         tui.shortcut_guide_reports_modifier_keys = false;
         tui.set_shortcut_guide_keyboard_mode(restore_modifier_reporting);
+        // Both the main TUI and nested pickers draw through this resume action.
+        if let Some(reporter) = tui.program_resume.as_mut()
+            && let Err(error) = reporter.refresh(tui.terminal.backend_mut())
+        {
+            tracing::debug!(%error, "failed to refresh terminal resume report");
+        }
         Ok(())
     }
 }
