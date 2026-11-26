@@ -427,7 +427,7 @@ impl TranscriptView {
             control + 1
         } else if matches!(
             self.turn_row(cells, index),
-            Some(turn_details::TurnRow::Prompt { .. })
+            Some(turn_details::TurnRow::Completion { .. })
         ) {
             control
         } else {
@@ -511,11 +511,11 @@ impl TranscriptView {
                 if !first && matches!(self.turn_row(cells, top), Some(turn_details::TurnRow::Member { distance, .. }) if top - distance == index) {
                     return None;
                 }
-                let prompt = matches!(
+                let completion = matches!(
                     self.turn_row(cells, top),
-                    Some(turn_details::TurnRow::Prompt { .. })
+                    Some(turn_details::TurnRow::Completion { .. })
                 );
-                let preserve_offset = unchanged.is_some() && (top != index || prompt);
+                let preserve_offset = unchanged.is_some() && (top != index || completion);
                 Some(Anchor {
                     key: cells.get(top).map_or(EntryKey::Live, EntryKey::cell),
                     index: top,
