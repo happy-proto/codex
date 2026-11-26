@@ -131,6 +131,7 @@ impl App {
             self.chat_widget.fork_in_progress = false;
         }
         if self.reconnect.offline && matches!(event, AppEvent::Exit(ExitMode::ShutdownFirst)) {
+            tui.update_program_resume(None);
             return Ok(Dispatch::Done(AppRunControl::Exit(ExitReason::UserRequested)));
         }
         if self.reconnect.offline && matches!(event, AppEvent::OpenFeedback) {
