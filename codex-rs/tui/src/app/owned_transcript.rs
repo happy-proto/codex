@@ -306,7 +306,8 @@ impl App {
         let completion = view.transcript_cells.last().and_then(|cell| {
             cell.as_any().downcast_ref::<crate::history_cell::FinalMessageSeparator>()
         });
-        let hide_completion = view.chat_widget.bottom_pane.set_workspace_completion(completion)
+        let has_disclosure = view.transcript_view.has_completion_disclosure(&view.transcript_cells);
+        let hide_completion = view.chat_widget.set_workspace_completion(completion, has_disclosure)
             && self.conversation_frame.shared_footer.is_some();
         view.transcript_view.set_workspace_completion(&view.transcript_cells, hide_completion);
         view.sync_owned_transcript(
