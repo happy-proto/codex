@@ -275,8 +275,10 @@ impl ChatWidget {
     pub(crate) fn set_workspace_completion(
         &mut self,
         completion: Option<&history_cell::FinalMessageSeparator>,
+        has_disclosure: bool,
     ) -> bool {
-        self.bottom_pane.set_workspace_completion(completion)
+        self.bottom_pane
+            .set_workspace_completion(completion, has_disclosure)
     }
 
     pub(crate) fn take_parked_bottom_pane(&mut self) -> Box<crate::bottom_pane::BottomPane> {
