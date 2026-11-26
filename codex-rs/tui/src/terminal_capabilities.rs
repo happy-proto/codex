@@ -25,6 +25,7 @@ use std::io::IsTerminal;
 pub use crate::terminal_palette::stdout_color_level;
 pub(crate) use crate::terminal_palette::terminal_color_level;
 pub use codex_terminal_detection::StdoutColorLevel;
+pub(crate) use codex_terminal_detection::is_ssh_session;
 pub(crate) use codex_terminal_detection::user_agent;
 pub(crate) use resize_reflow_cap::resize_reflow_max_rows;
 #[cfg(unix)]
