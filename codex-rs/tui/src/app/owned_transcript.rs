@@ -246,16 +246,9 @@ impl App {
 
     pub(super) fn sync_owned_transcript(&mut self, width: u16) -> bool {
         let thread_view = self.thread_views.current_mut();
-        let completion = thread_view.transcript_cells.last().and_then(|cell| {
-            cell.as_any()
-                .downcast_ref::<history_cell::FinalMessageSeparator>()
-        });
-        let hide_completion = thread_view.chat_widget.set_workspace_completion(completion)
-            && self.conversation_frame.shared_footer.is_some();
         let chat_widget = &thread_view.chat_widget;
         let transcript_width = chat_widget.history_wrap_width(width);
         let view = &mut thread_view.transcript_view;
-        view.set_workspace_completion(&thread_view.transcript_cells, hide_completion);
         view.mouse_scroll_speed = self.local_settings.tui.mouse_scroll_speed.unwrap_or(1.0);
         view.copy_on_select = self.local_settings.copy_on_select();
         view.copy_on_select_clear_selection =
@@ -269,6 +262,17 @@ impl App {
             active,
         );
         let active_key = chat_widget.active_cell_transcript_key();
+        let completion = thread_view.transcript_cells.last().and_then(|cell| {
+            cell.as_any()
+                .downcast_ref::<history_cell::FinalMessageSeparator>()
+        });
+        let has_disclosure = view.has_completion_disclosure(&thread_view.transcript_cells);
+        let hide_completion = thread_view
+            .chat_widget
+            .set_workspace_completion(completion, has_disclosure)
+            && self.conversation_frame.shared_footer.is_some();
+        view.set_workspace_completion(&thread_view.transcript_cells, hide_completion);
+        let chat_widget = &thread_view.chat_widget;
         let detailed = view.is_detailed();
         let search_changed = view.sync_search_live_tail(transcript_width, active_key, |width| {
             chat_widget.active_cell_transcript_hyperlink_lines(width)
