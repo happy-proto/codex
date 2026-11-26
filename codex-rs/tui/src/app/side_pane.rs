@@ -588,7 +588,7 @@ impl SidePaneLayout {
             cell.as_any().downcast_ref::<crate::history_cell::FinalMessageSeparator>()
         });
         let widget = &mut peer.chat_widget;
-        let hide_completion = widget.bottom_pane.set_workspace_completion(completion) && !watch_only;
+        let hide_completion = widget.set_workspace_completion(completion, peer.transcript_view.has_completion_disclosure(&peer.transcript_cells)) && !watch_only;
         let view = &mut peer.transcript_view;
         view.set_workspace_completion(&peer.transcript_cells, hide_completion);
 
