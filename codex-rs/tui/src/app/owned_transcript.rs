@@ -540,7 +540,7 @@ impl App {
                         companion.view.agent_links = thread_view.transcript_view.agent_links;
                         companion.view.image_protocol = thread_view.transcript_view.image_protocol;
                         companion.view.cell_size = thread_view.transcript_view.cell_size;
-                        panes.paint_companion(
+                        let streaming = panes.paint_companion(
                             companion,
                             self.background_voice.as_deref(),
                             frame,
@@ -548,14 +548,10 @@ impl App {
                             watch_only,
                         );
                         if let Some(local_workspace) = local_workspace {
-                            let streaming = companion
-                                .answer
-                                .as_ref()
-                                .and_then(|a| companion.cells.get(a.index));
                             companion.view.request_visible_images(
                                 &frames,
                                 local_workspace,
-                                streaming,
+                                streaming.as_ref(),
                             );
                         }
                     }
