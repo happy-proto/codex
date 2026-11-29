@@ -1,4 +1,4 @@
-//! Uniform sibling spacing in redrawable lists depends on the height of all items.
+//! Redrawable lists use consistent spacing between siblings.
 
 use crate::terminal_hyperlinks::HyperlinkLine;
 
@@ -10,20 +10,20 @@ pub(crate) enum ListSpacing {
     /// Do not add separators between siblings.
     #[cfg(test)]
     Compact,
-    /// Separate every sibling if any item occupies multiple rendered rows.
+    /// Separate all ordered siblings and any unordered siblings in a list with a multirow item.
     Uniform,
 }
 
 #[derive(Default)]
 pub(super) struct UniformList {
     pub(super) has_item: bool,
-    pub(super) multiline: bool,
+    pub(super) keep_separators: bool,
     pub(super) separators: Vec<usize>,
 }
 
 impl UniformList {
     pub(super) fn finish(self, lines: &mut Vec<HyperlinkLine>) {
-        if self.multiline {
+        if self.keep_separators {
             return;
         }
         let mut separators = self.separators.into_iter().peekable();
