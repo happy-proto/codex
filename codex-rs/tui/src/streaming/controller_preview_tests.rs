@@ -543,6 +543,29 @@ fn prose_after_a_table_is_previewed_until_another_table_starts() {
 }
 
 #[test]
+fn ordered_list_spacing_keeps_single_row_items_separated_on_completion() {
+    let cwd = std::env::temp_dir();
+    let mut controller = StreamController::new(Some(32), &cwd, HistoryRenderMode::Rich)
+        .with_list_spacing(ListSpacing::Uniform);
+    let text =
+        |lines: Vec<Line<'static>>| lines.iter().map(ToString::to_string).collect::<Vec<_>>();
+
+    controller.push("1. One\n");
+    controller.push("2. Two");
+    assert_eq!(
+        text(visible_lines(controller.current_tail_lines())),
+        ["1. One", "", "2. Two"],
+    );
+
+    controller.push("\n3. Three");
+    let live = text(visible_lines(controller.current_tail_lines()));
+    assert_eq!(live, ["1. One", "", "2. Two", "", "3. Three"]);
+    assert_eq!(controller.queued_lines(), 0);
+    let (completed, _) = controller.finalize();
+    assert_eq!(text(completed.unwrap().raw_lines()), live);
+}
+
+#[test]
 fn uniform_list_spacing_updates_before_finalization() {
     const INTRO: &str = "Start.\n\n";
     const SHORT_ITEMS: &str = "- First item\n- Second item\n";
