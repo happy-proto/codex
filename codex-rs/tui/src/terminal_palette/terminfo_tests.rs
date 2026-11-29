@@ -69,8 +69,8 @@ fn run_child(expected: &str, tty: bool, entry: Option<&[u8]>, env: &[(&str, &str
                 &mut master,
                 &mut slave,
                 std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
             )
         },
         0,
