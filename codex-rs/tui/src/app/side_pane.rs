@@ -576,7 +576,7 @@ impl SidePaneLayout {
         frame: &mut Frame<'_>,
         settings: &LocalSettings,
         watch_only: bool,
-    ) {
+    ) -> Option<std::sync::Arc<dyn crate::history_cell::HistoryCell>> {
         let area = Rect {
             width: settings.conversation_width(self.passive.width),
             ..self.passive
@@ -688,6 +688,7 @@ impl SidePaneLayout {
         if !watch_only {
             bottom.render(composer, frame.buffer);
         }
+        reflowed_cells.and_then(|mut cells| cells.pop())
     }
 }
 
