@@ -32,12 +32,9 @@ from test_terminal_cwd import LoopbackHTTPServer, MockResponses
 
 WIDTH = 80
 HEIGHT = 32
-FIRST = "Layout beginning.\n\n- First short item."
-LAST = "\n- Second short item.\n"
+THIRD_LONG = "3. The third item has enough words to wrap onto a second row at the test terminal width.\n"
+THIRD_SHORT = "3. Third short item.\n"
 END = "\nLayout finished.\n"
-RELEASE_LONG = threading.Event()
-RELEASE_END = threading.Event()
-RELEASE_DONE = threading.Event()
 
 
 class Mock(MockResponses):
@@ -65,13 +62,17 @@ class Mock(MockResponses):
         emit("response.created", response={"id": "resp-layout"})
         if "Layout probe" in body and 'thread_source\\":\\"system' not in body:
             emit("response.output_item.added", item=item(""))
-            emit("response.output_text.delta", delta=FIRST)
-            assert RELEASE_LONG.wait(30)
-            emit("response.output_text.delta", delta=LAST)
-            assert RELEASE_END.wait(30)
-            emit("response.output_text.delta", delta=END)
-            assert RELEASE_DONE.wait(30)
-            emit("response.output_item.done", item=item(FIRST + LAST + END))
+            emit("response.output_text.delta", delta=self.server.first)
+            assert self.server.release_second.wait(30)
+            emit("response.output_text.delta", delta=self.server.second)
+            if self.server.stream_tail:
+                assert self.server.release_tail.wait(30)
+                emit("response.output_text.delta", delta=self.server.tail)
+            assert self.server.release_done.wait(30)
+            emit(
+                "response.output_item.done",
+                item=item(self.server.first + self.server.second + self.server.tail),
+            )
         else:
             emit("response.output_item.done", item=item('{"title":"Layout probe"}'))
         emit(
@@ -86,9 +87,24 @@ class Mock(MockResponses):
         self.send_error(404)
 
 
-def probe(binary: Path) -> None:
-    """通过终端画面对照首个列表项的三个阶段。"""
-    server = LoopbackHTTPServer(("127.0.0.1", 0), Mock)
+class LayoutServer(LoopbackHTTPServer):
+    def __init__(self, third: str, stream_tail: bool):
+        first_marker, second_marker = ("1.", "2.") if third else ("-", "-")
+        self.first = f"Layout beginning.\n\n{first_marker} First short item."
+        self.second = f"\n{second_marker} Second short item.\n"
+        self.tail = third + END
+        self.stream_tail = stream_tail
+        self.release_second = threading.Event()
+        self.release_tail = threading.Event()
+        self.release_done = threading.Event()
+        super().__init__(("127.0.0.1", 0), Mock)
+
+
+def probe(
+    binary: Path, third: str, expected_third_rows: int, *, stream_tail: bool = False
+) -> None:
+    """比较同一个列表在流式输出和完成事件后的画面。"""
+    server = LayoutServer(third, stream_tail)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(prefix="codex-stream-layout-") as root:
         root = Path(root)
@@ -154,35 +170,59 @@ trust_level = "trusted"
                 return screen.display.copy()
 
             partial = capture("First short item.")
-            RELEASE_LONG.set()
+            server.release_second.set()
             newline = capture("Second short item.")
-            RELEASE_END.set()
-            capture("Layout finished.")
-            RELEASE_DONE.set()
+            live_tail = None
+            if stream_tail:
+                server.release_tail.set()
+                live_tail = capture("Layout finished.")
+            server.release_done.set()
             completed = capture("Worked for")
 
-            def paragraph_and_first_item(frame):
-                start = next(
-                    i for i, line in enumerate(frame) if "Layout beginning." in line
-                )
-                end = next(
-                    i for i, line in enumerate(frame) if "First short item." in line
-                )
+            def section(frame, start_marker, end_marker):
+                start = next(i for i, line in enumerate(frame) if start_marker in line)
+                end = next(i for i, line in enumerate(frame) if end_marker in line)
                 return [line.rstrip() for line in frame[start : end + 1]]
 
-            frames = [
-                paragraph_and_first_item(frame)
-                for frame in (partial, newline, completed)
-            ]
-            for stage, frame in zip(
-                ("partial", "newline", "completed"), frames, strict=True
-            ):
-                print(f"{stage}: {frame!r}")
-            assert frames[0] == frames[1] == frames[2], "首个列表项在收到换行后发生位移"
+            frames = [("partial", partial), ("newline", newline)]
+            if live_tail:
+                frames.append(("live tail", live_tail))
+            frames.append(("completed", completed))
+            first_rows = section(partial, "Layout beginning.", "First short item.")
+            for stage, frame in frames:
+                rows = section(frame, "Layout beginning.", "First short item.")
+                print(f"{stage}: {rows!r}")
+                assert rows == first_rows, "列表首项在流式输出或完成时发生位移"
+
+            live_items = section(newline, "First short item.", "Second short item.")
+            expected_spacing = [""] if third else []
+            for frame in (live_tail, completed):
+                if frame is None:
+                    continue
+                later_items = section(frame, "First short item.", "Second short item.")
+                print(f"initial items: {live_items!r}; later items: {later_items!r}")
+                assert live_items == later_items, (
+                    "前两项的间距在流式输出或完成时发生变化"
+                )
+                end = section(frame, "Second short item.", "Layout finished.")
+                assert end[-2] == "", "列表和后续段落之间应有一个空白行"
+                if third:
+                    assert end[1] == "", "第二项和第三项之间应有一个空白行"
+                    third_rows = end[2:-2]
+                    assert len(third_rows) == expected_third_rows, end
+                    assert (
+                        " ".join(row.strip() for row in third_rows) == third.strip()
+                    ), end
+                    print(f"third item: {third_rows!r}")
+                else:
+                    assert len(end) == 3, end
+            assert live_items[1:-1] == expected_spacing, (
+                "第二项出现时的间距不符合列表规则"
+            )
         finally:
-            RELEASE_LONG.set()
-            RELEASE_END.set()
-            RELEASE_DONE.set()
+            server.release_second.set()
+            server.release_tail.set()
+            server.release_done.set()
             try:
                 os.kill(pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -201,8 +241,11 @@ def main(
         ),
     ],
 ) -> None:
-    """验证首个列表项在收到换行及回复完成时保持原位。"""
-    probe(binary)
+    """验证编号列表前两项的位置和间距在回复完成前后保持一致。"""
+    probe(binary, THIRD_LONG, expected_third_rows=2)
+    probe(binary, THIRD_SHORT, expected_third_rows=1)
+    probe(binary, THIRD_LONG, expected_third_rows=2, stream_tail=True)
+    probe(binary, "", expected_third_rows=0, stream_tail=True)
 
 
 if __name__ == "__main__":
