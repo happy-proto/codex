@@ -579,7 +579,7 @@ impl SidePaneLayout {
         frame: &mut Frame<'_>,
         collapse_turn_details: bool,
         watch_only: bool,
-    ) {
+    ) -> Option<std::sync::Arc<dyn crate::history_cell::HistoryCell>> {
         let area = self.passive;
         let completion = companion.cells.last().and_then(|cell| {
             cell.as_any()
@@ -688,6 +688,7 @@ impl SidePaneLayout {
         if !watch_only {
             bottom.render(composer, frame.buffer);
         }
+        reflowed_cells.and_then(|mut cells| cells.pop())
     }
 }
 
