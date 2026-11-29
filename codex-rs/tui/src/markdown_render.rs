@@ -887,7 +887,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
                 let start_line_count = self.list_item_start_line_counts.pop().unwrap_or_default();
                 if let Some(list) = self.uniform_lists.last_mut() {
                     let rows = &self.text[start_line_count..];
-                    list.multiline |= rows.len() > 1
+                    list.keep_separators |= rows.len() > 1
                         || (rows.len() == 1
                             && self.wrap_width.is_some_and(|width| rows[0].width() > width));
                 }
@@ -1163,7 +1163,10 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         self.list_indices.push(index);
         self.list_needs_blank_before_next_item.push(false);
         if self.list_spacing == ListSpacing::Uniform {
-            self.uniform_lists.push(UniformList::default());
+            self.uniform_lists.push(UniformList {
+                keep_separators: index.is_some(),
+                ..UniformList::default()
+            });
         }
     }
 
