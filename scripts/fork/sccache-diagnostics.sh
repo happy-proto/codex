@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    setup)
+        log_dir="$RUNNER_TEMP/fork-sccache"
+        mkdir -p "$log_dir"
+        {
+            echo 'SCCACHE_LOG=sccache::server=debug,sccache::compiler::compiler=debug,sccache::cache::cache=warn,opendal::services=warn'
+            echo "SCCACHE_ERROR_LOG=$log_dir/daemon.log"
+            echo 'SCCACHE_LOG_MILLIS=1'
+        } >> "$GITHUB_ENV"
+        ;;
+    collect)
+        stats="$2"
+        mkdir -p fork-sccache
+        sccache --show-stats --stats-format=json > "fork-sccache/$stats"
+        scripts/fork/cache_diagnostics.py --log "$SCCACHE_ERROR_LOG" --cwd codex-rs --output fork-sccache/diagnostics.json
+        scripts/fork/build_report.py --directory fork-sccache --stats "$stats" --timings codex-rs/target/cargo-timings
+        ;;
+    *)
+        echo 'Usage: sccache-diagnostics.sh setup | collect <stats-filename>' >&2
+        exit 2
+        ;;
+esac

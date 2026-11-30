@@ -25,12 +25,11 @@ skill 集成测试串行运行，避免线程本地 tracing 捕获受并行用�
 RunnerDock pool 原生构建。它使用镜像中的 Apple SDK，检查架构与重复动态库依赖，再用 Apple
 codesign 添加保留上游 entitlements 的 ad-hoc 签名，并运行 CLI 与 app-server 验收。两个平台通过
 matrix 并行构建。
-分析耗时时读取各 job 的日志和 `fork-build-timings-*`、`fork-test-timings-*` artifact，
+分析耗时时读取各 job 的日志和 `fork-build-diagnostics-*`、`fork-test-diagnostics-*` artifact，
 用 Cargo 报告区分 crate 编译和并发等待，不把日志末尾的整段耗时直接归为链接。
 
-Rust 编译由 Cargo 执行，通过 `RUSTC_WRAPPER=sccache` 接入编译缓存。Linux 构建及测试使用
-sccache 0.18.0 和 GitHub Actions 缓存。macOS 构建使用镜像预装的 sccache 和 RunnerDock 挂载的
-专用目录，容量上限 30 GB。两类后端均按编译结果独立保存。
+Rust 编译由 Cargo 执行，通过 `RUSTC_WRAPPER=sccache` 接入编译缓存。构建及测试使用 sccache 0.18.0 与 Actions Cache v2。Linux 使用 GitHub 托管缓存，
+macOS 通过 RunnerDock 接入宿主缓存服务。
 关闭 Cargo incremental，避免编译请求不可缓存；沿用上游 package builder 和 workspace target 路径。
 Linux 构建与测试共用 `SCCACHE_GHA_VERSION=fork-v1` 命名空间，
 由 sccache 按编译器及编译输入区分缓存，允许相同输入复用，不再为每个 job 导出独立闭包。
@@ -39,7 +38,7 @@ Linux 的 Cargo registry 和 Git 依赖下载继续由独立 rust-cache 保存�
 V8、rg 继续由上游下载器校验和获取，不额外缓存下载资源。
 链接、bin、proc-macro 等不受 sccache Rust 缓存支持的请求仍正常编译；
 不能将这些请求算作可缓存任务的 miss，具体限制见 [sccache Rust 文档](https://github.com/mozilla/sccache/blob/main/docs/Rust.md)。
-构建与测试保存 `fork-*-sccache-*` JSON artifact，核对 hits、misses、
+构建与测试将 sccache JSON 保存到 `fork-*-diagnostics-*` artifact，核对 hits、misses、
 不可缓存原因和缓存读写错误。保持服务运行到 job 结束，避免长时间链接或测试后统计因空闲退出而丢失。
 
 在默认分支 `main` 预热和保存正式缓存。
