@@ -16,6 +16,7 @@ WebSocket 回退至 HTTPS 时同样先提示再等待。
 
 TUI 在输入框上方原有状态行显示 `Retrying in 1m 55s (1/100)`，每秒更新剩余时间，
 到期后显示 `Reconnecting...`，后续通知到达后恢复原有状态。关闭动画时仍刷新倒计时，保留中断快捷键。
+开启标题扫光动画时，每帧用当前剩余时间渲染标题，跳过原始通知标题的采样缓存。
 倒计时使用现有 `Reconnecting... (retrying in Ns)` 通知文本，从接收时刻计时。
 HTTP 429 保留 `Server is busy, reconnecting` 提示语，并同样刷新剩余秒数。
 显示精度为秒，不新增协议字段，也不延后、截短或重置 core 实际等待的期限。
@@ -31,7 +32,7 @@ HTTP 429 保留 `Server is busy, reconnecting` 提示语，并同样刷新剩余
 - [单元回归](../../codex-rs/core/src/responses_retry_tests.rs)：首次重试及传输回退在休眠前提示，并遵守原期限。
 - [协议回归](../../codex-rs/core/tests/suite/retry_after.rs)：模拟 WebSocket 限流后先发出等待提示，再重试并完成。
 - [传输回退回归](../../codex-rs/core/tests/suite/websocket_fallback.rs)：首次和后续 WebSocket 重试都报告等待，不按构建模式隐藏。
-- [TUI 状态行](../../codex-rs/tui/src/status_indicator_widget.rs)：覆盖倒计时、到期、恢复、重复等待、窄终端和关闭动画。
+- [TUI 状态行](../../codex-rs/tui/src/status_indicator_widget.rs)：覆盖倒计时、到期、恢复、重复等待、窄终端和动画开关。
 - 发布产物使用隔离 app-server 与本地模拟 provider 验证：首次限流等待可见、重试不早于期限、完成请求；连接重置、响应超时和上传中断后仍可继续处理回合。
 
 ## 上游同步
