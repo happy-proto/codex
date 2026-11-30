@@ -601,7 +601,7 @@ mod tests {
                     true,
                     Default::default(),
                 );
-                row.update_header("Reconnecting... 1/50 (retrying in 332s)");
+                row.update_header("Reconnecting... 1/50 (retrying in 332s)".to_owned());
                 let started = row.header_started_at;
                 for (seconds, expected) in [
                     (0, "Retrying in 5m 32s (1/50)"),
