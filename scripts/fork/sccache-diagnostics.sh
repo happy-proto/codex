@@ -14,7 +14,16 @@ case "$1" in
     collect)
         stats="$2"
         mkdir -p fork-sccache
-        sccache --show-stats --stats-format=json > "fork-sccache/$stats"
+        python3 - "fork-sccache/$stats" <<'PYTHON'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+stats = json.loads(subprocess.check_output(["sccache", "--show-stats", "--stats-format=json"]))
+public_fields = ("stats", "cache_size", "max_cache_size", "use_preprocessor_cache_mode", "version")
+Path(sys.argv[1]).write_text(json.dumps({key: stats[key] for key in public_fields if key in stats}) + "\n")
+PYTHON
         scripts/fork/cache_diagnostics.py --log "$SCCACHE_ERROR_LOG" --cwd codex-rs --output fork-sccache/diagnostics.json
         scripts/fork/build_report.py --directory fork-sccache --stats "$stats" --timings codex-rs/target/cargo-timings
         ;;
