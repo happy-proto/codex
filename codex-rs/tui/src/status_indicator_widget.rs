@@ -153,7 +153,9 @@ impl StatusIndicatorWidget {
     /// Use the same heading and transition time for layout and painting.
     pub(crate) fn prepare_frame(&mut self, now: Instant) {
         self.prepared_at = Some(now);
-        if self.shimmer_motion() == MotionMode::Reduced
+        // Retry headings are computed for each frame from the remaining wait.
+        if self.retry_wait().is_some()
+            || self.shimmer_motion() == MotionMode::Reduced
             || summary_shimmer::palette(self.header()).is_none()
         {
             self.sample = None;
@@ -582,6 +584,37 @@ mod tests {
         for width in [10, 30, 120] {
             assert!(display_width(&indicator.lines(width)[0].to_string()) <= usize::from(width));
         }
+    }
+
+    #[test]
+    fn retry_countdown_renders_current_wait_with_shimmer_enabled() {
+        crate::terminal_palette::with_test_default_colors(
+            crate::terminal_probe::DefaultColors {
+                fg: (240, 240, 240),
+                bg: (16, 16, 16),
+            },
+            || {
+                let (tx, _rx) = unbounded_channel();
+                let mut row = StatusIndicatorWidget::new(
+                    AppEventSender::new(tx),
+                    FrameRequester::test_dummy(),
+                    true,
+                    Default::default(),
+                );
+                row.update_header("Reconnecting... 1/50 (retrying in 332s)");
+                let started = row.header_started_at;
+                for (seconds, expected) in [
+                    (0, "Retrying in 5m 32s (1/50)"),
+                    (1, "Retrying in 5m 31s (1/50)"),
+                    (332, "Reconnecting... (1/50)"),
+                ] {
+                    let now = started + Duration::from_secs(seconds);
+                    row.prepare_frame(now);
+                    let header = Line::from(row.header_spans(now, 120)).to_string();
+                    assert_eq!(header, expected);
+                }
+            },
+        );
     }
 
     #[test]
