@@ -24,13 +24,13 @@
   固定内部版本只消除分发修订造成的失效，不绕过真实输入变化的重编译。
 - Linux 构建和测试共用 GitHub Actions sccache 后端命名空间，由编译缓存键区分输入。Cargo
   下载缓存独立维护。两类缓存只允许默认分支写入，其它分支的手动验证只读。
-- macOS ARM 包由受限 Runner Group 中的 RunnerDock 原生构建。sccache 编译对象和 Cargo 下载使用
-  Actions Cache v2，经 RunnerDock 接入宿主缓存服务，并与 GitHub 托管 Linux 的缓存分别保存。
+- macOS ARM 包由受限 Runner Group 中的自建 runner 原生构建。sccache 编译对象和 Cargo 下载使用
+  Actions Cache v2，由自建 runner 接入宿主缓存服务，并与 GitHub 托管 Linux 的缓存分别保存。
   macOS 使用独立下载缓存键，仅默认分支写入。打包使用 Apple codesign 完成 ad-hoc 签名，
   然后执行 CLI 和 app-server 验收。
 - GitHub 托管的 `scripts` Job 使用 `blob:none` 获取完整提交历史，验证
-  选定上游提交是本次源码的祖先。Linux 和 macOS 打包 Job 浅检出前置任务
-  验证过的同一 SHA，并核对工作区的 SHA、上游 tag 声明和分发版本后生成包清单。
+  选定上游提交是本次源码的祖先。Linux、macOS 打包 Job 和 Linux 测试 Job 浅检出前置任务
+  验证过的同一 SHA。打包时核对工作区的 SHA、上游 tag 声明和分发版本后生成包清单。
   本地直接运行发布脚本仍执行 Git 祖先校验。
 - 两个平台都关闭 incremental。
 - 通过 `SCCACHE_SKIP_CACHE_CHECK=true` 跳过远端缓存启动探测，直接采用分支明确设置的
@@ -83,7 +83,7 @@ macOS 的压缩内存与 swap 可以放大差距，热缓存无 swap 时不能�
 终端验收的模型服务只绑定回环字面地址，不应依赖反向 DNS；约束见
 [OSC 7 记录](0002-terminal-working-directory.md)。
 
-同一缓存 key 上轮命中、本轮读取遇到 429 并退回编译、再次写入又报告已存在，
+使用 GitHub 托管缓存的 Linux job 中，同一缓存 key 上轮命中、本轮读取遇到 429 并退回编译、再次写入又报告已存在，
 说明读取失败不能当成源码变化或缓存被淘汰。核对该 crate 是否处于关键路径，
 不能直接把它的编译秒数加到 job 差值中。sccache 的 GHA 重试问题另见
 [上游 issue #2821](https://github.com/mozilla/sccache/issues/2821)；升级时核对固定版本的
@@ -107,7 +107,8 @@ macOS 的压缩内存与 swap 可以放大差距，热缓存无 swap 时不能�
 ## 缓存诊断
 
 [诊断脚本](../../scripts/fork/cache_diagnostics.py) 从 sccache daemon 日志提取
-`diagnostics.json`，与原有统计一起保存在 `fork-*-sccache-*` artifact：
+`diagnostics.json`，与统计和 Cargo timing 一起保存在 `fork-*-diagnostics-*` artifact。macOS 宿主缓存也使用这些
+读写诊断，排查容量时看宿主 LRU 预算。诊断内容包括：
 
 - 记录源码 commit、Rust 源码树、内部和分发版本、工具链及 runner 镜像，核对对照条件。
 - 记录缓存键、命中结果、输入哈希和读取耗时、实际编译耗时及成功写入时间。
