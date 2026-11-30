@@ -21,15 +21,15 @@ macOS 使用无需证书的 ad-hoc 签名，保留上游 entitlements；不配�
 测试与产物构建并行；测试保留 release 条件编译及关闭 debug assertions，禁用测试优化以控制编译成本。
 Core 集成测试沿用上游 `ci-test` profile，保留测试所需的 debug assertions；
 skill 集成测试串行运行，避免线程本地 tracing 捕获受并行用例干扰。
-通用脚本检查、Rust 测试、Linux 包和发布使用 GitHub 托管 Linux runner。macOS ARM 包由受限的
-RunnerDock pool 原生构建。它使用镜像中的 Apple SDK，检查架构与重复动态库依赖，再用 Apple
+通用脚本检查、Rust 测试、Linux 包和发布使用 GitHub 托管 Linux runner。macOS ARM 包由受限 Runner Group 中的
+自建 runner 原生构建。它使用镜像中的 Apple SDK，检查架构与重复动态库依赖，再用 Apple
 codesign 添加保留上游 entitlements 的 ad-hoc 签名，并运行 CLI 与 app-server 验收。两个平台通过
 matrix 并行构建。
 分析耗时时读取各 job 的日志和 `fork-build-diagnostics-*`、`fork-test-diagnostics-*` artifact，
 用 Cargo 报告区分 crate 编译和并发等待，不把日志末尾的整段耗时直接归为链接。
 
-Rust 编译由 Cargo 执行，通过 `RUSTC_WRAPPER=sccache` 接入编译缓存。构建及测试使用 sccache 0.18.0 与 Actions Cache v2。Linux 使用 GitHub 托管缓存，
-macOS 通过 RunnerDock 接入宿主缓存服务。
+Rust 编译由 Cargo 执行，通过 `RUSTC_WRAPPER=sccache` 接入编译缓存。构建及测试使用 sccache 0.18.0
+与 Actions Cache v2。Linux 使用 GitHub 托管缓存，macOS 通过自建 runner 接入宿主缓存服务。
 关闭 Cargo incremental，避免编译请求不可缓存；沿用上游 package builder 和 workspace target 路径。
 Linux 构建与测试共用 `SCCACHE_GHA_VERSION=fork-v1` 命名空间，
 由 sccache 按编译器及编译输入区分缓存，允许相同输入复用，不再为每个 job 导出独立闭包。
