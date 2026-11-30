@@ -21,16 +21,15 @@ macOS 使用无需证书的 ad-hoc 签名，保留上游 entitlements；不配�
 测试与产物构建并行；测试保留 release 条件编译及关闭 debug assertions，禁用测试优化以控制编译成本。
 Core 集成测试沿用上游 `ci-test` profile，保留测试所需的 debug assertions；
 skill 集成测试串行运行，避免线程本地 tracing 捕获受并行用例干扰。
-通用脚本检查、Rust 测试、Linux 包和发布使用 GitHub 托管 Linux runner。macOS ARM 包由受限的
-RunnerDock pool 原生构建。它使用镜像中的 Apple SDK，检查架构与重复动态库依赖，再用 Apple
+通用脚本检查、Rust 测试、Linux 包和发布使用 GitHub 托管 Linux runner。macOS ARM 包由受限 Runner Group 中的
+自建 runner 原生构建。它使用镜像中的 Apple SDK，检查架构与重复动态库依赖，再用 Apple
 codesign 添加保留上游 entitlements 的 ad-hoc 签名，并运行 CLI 与 app-server 验收。两个平台通过
 matrix 并行构建。
-分析耗时时读取各 job 的日志和 `fork-build-timings-*`、`fork-test-timings-*` artifact，
+分析耗时时读取各 job 的日志和 `fork-build-diagnostics-*`、`fork-test-diagnostics-*` artifact，
 用 Cargo 报告区分 crate 编译和并发等待，不把日志末尾的整段耗时直接归为链接。
 
-Rust 编译由 Cargo 执行，通过 `RUSTC_WRAPPER=sccache` 接入编译缓存。Linux 构建及测试使用
-sccache 0.18.0 和 GitHub Actions 缓存。macOS 构建使用镜像预装的 sccache 和 RunnerDock 挂载的
-专用目录，容量上限 30 GB。两类后端均按编译结果独立保存。
+Rust 编译由 Cargo 执行，通过 `RUSTC_WRAPPER=sccache` 接入编译缓存。构建及测试使用 sccache 0.18.0
+与 Actions Cache v2。Linux 使用 GitHub 托管缓存，macOS 通过自建 runner 接入宿主缓存服务。
 关闭 Cargo incremental，避免编译请求不可缓存；沿用上游 package builder 和 workspace target 路径。
 Linux 构建与测试共用 `SCCACHE_GHA_VERSION=fork-v1` 命名空间，
 由 sccache 按编译器及编译输入区分缓存，允许相同输入复用，不再为每个 job 导出独立闭包。
@@ -39,7 +38,7 @@ Linux 的 Cargo registry 和 Git 依赖下载继续由独立 rust-cache 保存�
 V8、rg 继续由上游下载器校验和获取，不额外缓存下载资源。
 链接、bin、proc-macro 等不受 sccache Rust 缓存支持的请求仍正常编译；
 不能将这些请求算作可缓存任务的 miss，具体限制见 [sccache Rust 文档](https://github.com/mozilla/sccache/blob/main/docs/Rust.md)。
-构建与测试保存 `fork-*-sccache-*` JSON artifact，核对 hits、misses、
+构建与测试将 sccache JSON 保存到 `fork-*-diagnostics-*` artifact，核对 hits、misses、
 不可缓存原因和缓存读写错误。保持服务运行到 job 结束，避免长时间链接或测试后统计因空闲退出而丢失。
 
 在默认分支 `main` 预热和保存正式缓存。
@@ -54,7 +53,7 @@ V8、rg 继续由上游下载器校验和获取，不额外缓存下载资源。
 显式 skill 回归可通过 `core_test_filter` 定向运行，采用相同的跳过规则。
 手动验证和自动发布使用不同并发组，避免验证任务占用自动发布队列。
 比较迁移前完整版本、首次预热和热缓存完整版本，分别记录构建、测试 job 的执行时间、
-缓存读写时间和排队时间；读取 `fork-*-sccache-*` 统计及 Cargo 耗时报告。
+缓存读写时间和排队时间；读取 `fork-*-diagnostics-*` 统计及 Cargo 耗时报告。
 远端空间占用需另外读取仓库 Actions cache 清单，不把单个 job 的编译统计当作总占用。
 不能用冷缓存一次运行或单独的编译加速数字判断最终收益；持续超过 10% 的耗时增长应复查再接入。
 
