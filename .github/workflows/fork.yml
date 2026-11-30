@@ -31,6 +31,8 @@ concurrency:
 
 env:
   # 读写权限由分支明确设置，避免启动探测遇到限流后整个 job 被降为只读。
+  SCCACHE_GHA_ENABLED: 'true'
+  SCCACHE_GHA_VERSION: fork-v1
   SCCACHE_SKIP_CACHE_CHECK: 'true'
   CARGO_PROFILE_CI_TEST_DEBUG: '0'
   CARGO_PROFILE_CI_TEST_SPLIT_DEBUGINFO: 'off'
@@ -79,6 +81,7 @@ jobs:
           sh -n scripts/fork/cargo-timed.sh
           sh -n scripts/fork/cargo-cross.sh
           sh -n scripts/fork/cargo-observed.sh
+          sh -n scripts/fork/sccache-diagnostics.sh
           sh -n scripts/fork/check-macho-libraries.sh
 
   build:
@@ -99,6 +102,7 @@ jobs:
       CARGO_BUILD_JOBS: '3'
       CARGO_INCREMENTAL: '0'
       RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_RW_MODE: READ_WRITE
       SCCACHE_IDLE_TIMEOUT: '0'
       CARGO_PROFILE_RELEASE_DEBUG: '0'
       CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: 'off'
@@ -140,20 +144,7 @@ jobs:
           toolchain=$(rustup show active-toolchain)
           echo "RUSTUP_TOOLCHAIN=${toolchain%% *}" >> "$GITHUB_ENV"
       - name: 配置缓存诊断
-        run: |
-          mkdir -p "$RUNNER_TEMP/fork-sccache"
-          {
-            echo 'SCCACHE_LOG=sccache::server=debug,sccache::compiler::compiler=debug,sccache::cache::cache=warn,opendal::services=warn'
-            echo "SCCACHE_ERROR_LOG=$RUNNER_TEMP/fork-sccache/daemon.log"
-            echo 'SCCACHE_LOG_MILLIS=1'
-          } >> "$GITHUB_ENV"
-      - name: 配置编译缓存
-        run: |
-          {
-            echo 'SCCACHE_GHA_ENABLED=true'
-            echo 'SCCACHE_GHA_VERSION=fork-v1'
-            echo 'SCCACHE_GHA_RW_MODE=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'READ_WRITE' || 'READ_ONLY' }}'
-          } >> "$GITHUB_ENV"
+        run: sh scripts/fork/sccache-diagnostics.sh setup
       - uses: mozilla-actions/sccache-action@v0.0.11
         id: sccache
         with:
@@ -164,7 +155,7 @@ jobs:
           shared-key: fork-build-${{ runner.os == 'macOS' && 'macos-arm64' || 'linux' }}-v1-downloads
           cache-targets: false
           cache-bin: false
-          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          save-if: true
       - name: 安装系统构建依赖
         if: runner.os == 'Linux'
         run: |
@@ -186,26 +177,18 @@ jobs:
         run: scripts/fork/run_tests.py test_terminal_cwd test_package_version
       - name: 验证流式列表在终端中的布局
         run: scripts/fork/check_streaming_list_layout.py fork-dist/package/bin/codex
-      - name: 上传构建耗时
+      - name: 保存编译缓存统计
+        if: always() && steps.sccache.outcome == 'success'
+        run: sh scripts/fork/sccache-diagnostics.sh collect build.json
+      - name: 上传构建诊断
         if: always()
         uses: actions/upload-artifact@v7.0.0
         with:
-          name: fork-build-timings-${{ matrix.target }}-${{ github.sha }}
-          path: codex-rs/target/cargo-timings/
+          name: fork-build-diagnostics-${{ matrix.target }}-${{ github.sha }}
+          path: |
+            fork-sccache/
+            codex-rs/target/cargo-timings/
           if-no-files-found: ignore
-      - name: 保存构建缓存统计
-        if: always() && steps.sccache.outcome == 'success'
-        run: |
-          mkdir -p fork-sccache
-          sccache --show-stats --stats-format=json > fork-sccache/build.json
-          scripts/fork/cache_diagnostics.py --log "$SCCACHE_ERROR_LOG" --cwd codex-rs --output fork-sccache/diagnostics.json
-          scripts/fork/build_report.py --directory fork-sccache --stats build.json --timings codex-rs/target/cargo-timings
-      - name: 上传构建缓存统计
-        if: always() && steps.sccache.outcome == 'success'
-        uses: actions/upload-artifact@v7.0.0
-        with:
-          name: fork-build-sccache-${{ matrix.target }}-${{ github.sha }}
-          path: fork-sccache/
       - name: 上传完整平台包
         if: ${{ always() && steps.package.outcome == 'success' }}
         uses: actions/upload-artifact@v7.0.0
@@ -233,8 +216,6 @@ jobs:
       CODEX_FORK_CARGO: cargo
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: '0'
-      SCCACHE_GHA_ENABLED: 'true'
-      SCCACHE_GHA_VERSION: fork-v1
       SCCACHE_GHA_RW_MODE: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'READ_WRITE' || 'READ_ONLY' }}
       SCCACHE_IDLE_TIMEOUT: '0'
       # Preserve release-only code and disabled debug assertions without
@@ -255,12 +236,9 @@ jobs:
           df -h /
       - uses: actions/checkout@v6.0.2
         with:
-          fetch-depth: 0
+          ref: ${{ needs.scripts.outputs.source_commit }}
+          fetch-depth: 1
           persist-credentials: false
-      - name: Fetch selected upstream alpha
-        run: |
-          tag=$(cat scripts/fork/upstream-tag)
-          git fetch https://github.com/openai/codex.git "refs/tags/$tag:refs/tags/$tag"
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           version: '0.13.5'
@@ -281,14 +259,8 @@ jobs:
           rustup show
           toolchain=$(rustup show active-toolchain)
           echo "RUSTUP_TOOLCHAIN=${toolchain%% *}" >> "$GITHUB_ENV"
-      - name: 记录 sccache 缓存键与存储错误
-        run: |
-          mkdir -p "$RUNNER_TEMP/fork-sccache"
-          {
-            echo 'SCCACHE_LOG=sccache::server=debug,sccache::compiler::compiler=debug,sccache::cache::cache=warn,opendal::services=warn'
-            echo "SCCACHE_ERROR_LOG=$RUNNER_TEMP/fork-sccache/daemon.log"
-            echo 'SCCACHE_LOG_MILLIS=1'
-          } >> "$GITHUB_ENV"
+      - name: 配置缓存诊断
+        run: sh scripts/fork/sccache-diagnostics.sh setup
       - name: 配置 sccache 编译缓存
         id: sccache
         uses: mozilla-actions/sccache-action@v0.0.11
@@ -510,26 +482,18 @@ jobs:
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-core --test all manual_remote_compact_advice_respects_retry_limit
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-core --test all review_terminal_error_preserves_lifecycle_order
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-tui --lib retry_countdown
-      - name: 上传测试构建耗时报告
-        uses: actions/upload-artifact@v7.0.0
+      - name: 保存编译缓存统计
+        if: always() && steps.sccache.outcome == 'success'
+        run: sh scripts/fork/sccache-diagnostics.sh collect test.json
+      - name: 上传构建诊断
         if: always()
-        with:
-          name: fork-test-timings-${{ matrix.profile }}-${{ github.sha }}
-          path: codex-rs/target/cargo-timings/
-          if-no-files-found: ignore
-      - name: 保存测试编译缓存统计
-        if: always() && steps.sccache.outcome == 'success'
-        run: |
-          mkdir -p fork-sccache
-          sccache --show-stats --stats-format=json > fork-sccache/test.json
-          scripts/fork/cache_diagnostics.py --log "$SCCACHE_ERROR_LOG" --cwd codex-rs --output fork-sccache/diagnostics.json
-          scripts/fork/build_report.py --directory fork-sccache --stats test.json --timings codex-rs/target/cargo-timings
-      - name: 上传测试编译缓存统计
-        if: always() && steps.sccache.outcome == 'success'
         uses: actions/upload-artifact@v7.0.0
         with:
-          name: fork-test-sccache-${{ matrix.profile }}-${{ github.sha }}
-          path: fork-sccache/
+          name: fork-test-diagnostics-${{ matrix.profile }}-${{ github.sha }}
+          path: |
+            fork-sccache/
+            codex-rs/target/cargo-timings/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7.0.0
         if: failure()
         with:
