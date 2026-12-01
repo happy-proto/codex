@@ -94,7 +94,7 @@ async fn websocket_message_too_large_does_not_retry_or_fallback(request: Respons
         // Fallback is still available: the terminal error did not activate it.
         assert!(client_session.try_switch_fallback_transport(
             &step_context.turn.session_telemetry,
-            step_context.turn.model_info(),
+            &CodexErr::Timeout,
         ));
     }
 }
@@ -151,7 +151,7 @@ async fn overload_default_wait_does_not_extend_retry_budget() {
     let mut client_session = session.services.model_client.new_session();
     client_session.try_switch_fallback_transport(
         &step_context.turn.session_telemetry,
-        step_context.turn.model_info(),
+        &CodexErr::ServerOverloaded,
     );
     let mut retry_state = ResponsesStreamRetryState {
         retries: 1,
