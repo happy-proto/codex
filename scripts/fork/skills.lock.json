@@ -14,14 +14,14 @@
     "repository": "https://github.com/iFurySt/open-browser-use"
   },
   "open-computer-use": {
-    "commit": "a1eeda993d3b8fcf28ef1b7f56e6cc0363ce94b8",
+    "commit": "97e2f4b6908ea2b3b8a9584c1ab82e9c77b6dcb6",
     "files": {
       "LICENSE": "0fdb775e00e6fdde23984b4f1184cd13c34135caac1e714ad489141c239704bc",
-      "SKILL.md": "3ea4f82cedbe8fb46bb2cf4a1781eebe51e1fad2091a6e5c702f741d31740d5b",
+      "SKILL.md": "fac3cefbd360e03870b2cbdcc94214193f4a6fa9c9d460e1549ecf07a804bec2",
       "agents/openai.yaml": "efebe3eea340f5f801d058bbb90afee7ac97bbe56d41557a83ec2b787c1c5996",
       "references/installation.md": "aaedb9c7fb5957b2ba824fdd6f29215a8ce4dfd387bbfb0d8a6fe795ae56793a",
-      "references/troubleshooting.md": "1d26991774330adb9d0317f1fd0f1d8bc83b0216df70bab5289e847051514291",
-      "references/usage.md": "20fe1fa395b7cbb3cfa70e77dce8bd17456a34c26662f015df8e23c7f5416f14"
+      "references/troubleshooting.md": "ad68c024024ee29ce3a0ce3fb1c4d8a08cb0d52ed5cdad1efd4d6f315cc15253",
+      "references/usage.md": "832a7bfe2c8a743d2bd52724781c16ea3732bf8347576846b97adedbca09fbba"
     },
     "path": "skills/open-computer-use",
     "ref": "main",
