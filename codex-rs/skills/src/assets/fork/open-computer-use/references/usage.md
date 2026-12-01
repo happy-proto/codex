@@ -40,6 +40,7 @@ type_text
 press_key
 set_value
 select_text   (macOS runtime only)
+list_windows  (macOS and Windows)
 ```
 
 macOS also exposes `query` for targeted AX lookup. These nine core tools remain the cross-platform compatibility surface. The bundled Codex plugin uses a
@@ -106,7 +107,7 @@ ocu repl
 session and top-level bindings for the current terminal until `.exit`, Ctrl-D,
 or termination; `.editor` / `.end` accepts multiline input and `.reset`
 discards JavaScript bindings. Use `nodeRepl.write(value)` for explicit output.
-The native `ocu mcp` surface exposes the nine core tools above, plus `query` on macOS. Run
+The native `ocu mcp` surface exposes the nine core tools above, plus `query` and `select_text` on macOS and `list_windows` on macOS and Windows. Run
 `ocu capabilities --json` to inspect component availability instead of
 inferring support from a command being present in help.
 
@@ -190,6 +191,36 @@ open-computer-use snapshot --max-tree-nodes 3000 --max-tree-depth 96 "Google Chr
   Actions revalidate the process/window/control and current geometry. On failure, query again.
   See [targeted query](../../../docs/targeted-query.md) for options and examples.
 
+## Choosing a Window
+
+On macOS and Windows, list a running app's windows and pass the ID you want to observe:
+
+```sh
+ocu call --calls '[
+  {"tool":"list_windows","args":{"app":"Google Chrome"}},
+  {"tool":"get_app_state","args":{"app":"Google Chrome","window_id":4127}}
+]'
+```
+
+`list_windows` returns a JSON object containing a `windows` array. Each entry has a
+`window_id` and `title`, and reports `bounds` when available. macOS lists AX windows
+on the current Space in screen points. Windows lists visible windows in physical pixels,
+including owned windows and popups. The call only observes running apps.
+macOS `query` accepts the same `window_id`.
+
+With `window_id`, the tree, screenshot, focus and selection come from the selected window.
+Action read-back stays on it while it remains open. Call `get_app_state` without
+`window_id` to resume observing the app's focused window. A stale or foreign window ID returns an error.
+
+On macOS, `type_text` and `press_key` in auto mode require the observed window to
+hold keyboard focus. Use `key_method: "sky_key"` to address the observed window
+directly. Use accessibility actions or `click_method: "sky_click"` for clicks.
+Scrolling with a window ID requires an accessibility scroll action. To use
+app-wide pointer methods such as drag, first observe the app without a window ID.
+
+In JavaScript, use `await app.listWindows()` and
+`await app.getAXState({ windowId })`. Linux currently rejects `window_id`.
+
 ## Choosing a Click Method
 
 `click_method` is optional. Omitting it uses `auto`, which preserves the platform's existing semantic-first behavior. Explicit methods never fall back to a different implementation:
@@ -259,6 +290,8 @@ monitor and can change the user's display arrangement. Existing `restore` and
 turn/connection cleanup remain available when disabled.
 
 `agent_display` moves the window's frame onto a virtual display the user never sees (macOS only): the app renders it, exposes its full tree and accepts `sky_click` / `sky_key`, while the user's Space, focus and pointer stay untouched. The window is gone from the user's desktop until `restore`, the assistant turn ends, the MCP/REPL connection closes, or the runtime exits, so treat it as a deliberate, temporary step. `restore` restores every window parked by the runtime for that app. Keep park/action/restore calls in one `js`, REPL, MCP, or `call --calls` session; a one-shot CLI connection restores its background state when it closes. `sky_click` and `sky_key` accept covered and other-Space windows.
+
+If the target window sits outside every active display (for example at the old coordinates of a disconnected monitor), `get_app_state` inserts a `--- display note ---` block after the `Window:` line with the window frame. The accessibility tree may be sparse. Move the window onto an active display before relying on element frames, or use `window_placement=agent_display` if the host has enabled virtual displays. The agent display counts as an active display.
 
 `sky_key` types into whatever element the target window has focused, so click or AX-focus the field first. It fails closed for hidden apps (`cmd+h`), stale window ids, and missing private symbols; Windows and Linux return an unsupported error.
 
