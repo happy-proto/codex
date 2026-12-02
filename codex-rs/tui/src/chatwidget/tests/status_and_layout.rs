@@ -3213,7 +3213,7 @@ async fn sparkle_redraws_leave_the_sixel_pet_intact() -> std::io::Result<()> {
                 .take(3)
                 .collect::<Vec<_>>()
                 .join("\n");
-            chat.bottom_pane.dismiss_composer_sparkle();
+            chat.bottom_pane.suspend_composer_sparkle();
             terminal.draw(|frame| chat.render(area, frame.buffer_mut()))?;
             assert_eq!(terminal.backend().to_string(), plain);
             assert_chatwidget_snapshot!("sixel_pet_with_stars", active);
