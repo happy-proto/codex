@@ -518,19 +518,16 @@ fn cloud_launch_rejects_overrides_that_cannot_apply_to_a_resumed_thread() -> Res
 fn cloud_resume_rejects_include_non_interactive_before_connecting() -> Result<()> {
     let home = TempDir::new()?;
     for extra_args in [&[][..], &["--last"][..]] {
-        let output = codex_command(home.path())?
+        codex_command(home.path())?
             .env("TERM", "xterm-256color")
             .args(["resume", "--cloud", "--include-non-interactive"])
             .args(extra_args)
             .assert()
             .failure()
-            .get_output()
-            .stderr
-            .clone();
-        let stderr = String::from_utf8(output)?;
-        insta::allow_duplicates! {
-            insta::assert_snapshot!(stderr, @"Error: --include-non-interactive is not supported with --cloud");
-        }
+            .stdout("")
+            .stderr(contains(
+                "Error: --include-non-interactive is not supported with --cloud",
+            ));
     }
     Ok(())
 }
@@ -538,15 +535,15 @@ fn cloud_resume_rejects_include_non_interactive_before_connecting() -> Result<()
 #[test]
 fn cloud_launch_rejects_unsupported_execution_settings_before_connecting() -> Result<()> {
     let home = TempDir::new()?;
-    let output = codex_command(home.path())?
+    codex_command(home.path())?
         .env("TERM", "xterm-256color")
         .args(["--cloud", "-c", "sandbox_mode=read-only"])
         .assert()
         .failure()
-        .get_output()
-        .stderr
-        .clone();
-    insta::assert_snapshot!(String::from_utf8(output)?, @"Error: --cloud cannot enforce the local config override sandbox_mode");
+        .stdout("")
+        .stderr(contains(
+            "Error: --cloud cannot enforce the local config override sandbox_mode",
+        ));
     Ok(())
 }
 
