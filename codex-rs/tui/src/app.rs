@@ -578,6 +578,7 @@ impl App {
         if self.primary_thread_id != Some(session.thread_id)
             || session.read_only_history
             || self
+                .threads
                 .thread_event_channels
                 .get(&session.thread_id)
                 .is_some_and(|channel| channel.archived)
