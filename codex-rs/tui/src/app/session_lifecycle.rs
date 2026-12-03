@@ -1267,7 +1267,8 @@ impl App {
         self.pending_side_composers.retain(|id, _| {
             self.threads.side_threads.contains_key(id)
                 || self
-                    .threads.side_threads
+                    .threads
+                    .side_threads
                     .values()
                     .any(|side| side.parent_thread_id == *id)
         });

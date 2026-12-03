@@ -35,7 +35,7 @@ async fn draining_turn_submission_requeues_input_until_reconnected() -> Result<(
             app.chat_widget
                 .handle_thread_session(thread_session.clone());
             if steering {
-                app.thread_event_channels.insert(
+                app.threads.thread_event_channels.insert(
                     thread_id,
                     ThreadEventChannel::new_with_session(
                         THREAD_EVENT_CHANNEL_CAPACITY,

@@ -1173,7 +1173,7 @@ impl App {
                              .is_some_and(|pane| pane.agents.detail == Some(pair)))
                  {
                     let mut bottom = pending.bottom;
-                    if let Some(channel) = self.threads.event_channels.get(&thread_id) {
+                    if let Some(channel) = self.threads.thread_event_channels.get(&thread_id) {
                         bottom.set_workspace_status(channel.store.lock().await.workspace_status());
                     }
                     self.transcript_view.sync_history_tail(&self.transcript_cells);
