@@ -20,7 +20,6 @@ mod wsl;
 use crate::terminal_capabilities::ClipboardCapabilities;
 use crate::terminal_capabilities::ClipboardCopyMode;
 use crate::terminal_capabilities::Osc52Target;
-pub(crate) use crate::terminal_capabilities::is_ssh_session;
 use base64::Engine;
 use std::io::Write;
 use std::sync::Arc;
