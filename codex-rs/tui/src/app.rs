@@ -575,7 +575,7 @@ impl App {
             &self.app_server_target,
             &self.environment_manager,
         ) || session
-            .primary_environment_cwd
+            .default_environment_cwd
             .as_ref()
             .is_some_and(|cwd| !cwd.is_server_local)
         {
