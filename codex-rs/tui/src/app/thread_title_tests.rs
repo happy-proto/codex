@@ -293,7 +293,7 @@ async fn automatic_thread_title_skips_saved_names_before_starting_a_hidden_reque
     })
     .await??;
     assert!(app.threads.pending_thread_titles.is_empty());
-    assert!(app.temporary_structured_requests.is_empty());
+    assert!(app.threads.temporary_structured_requests.is_empty());
     assert_eq!(
         server.thread_read(thread_id, false).await?.name.as_deref(),
         Some("Agent already named this task")
@@ -537,7 +537,7 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
             )
             .await?;
         }
-        assert!(app.pending_thread_titles.is_empty());
+        assert!(app.threads.pending_thread_titles.is_empty());
         assert!(response.requests().is_empty());
         assert_eq!(app.chat_widget.thread_name(), None);
         if matches!(scenario, TitleScenario::Automatic) {
@@ -575,7 +575,7 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
         }
 
         // A turn without a substantive result cannot resolve an external reference yet.
-        let mut completed = app.thread_event_channels[&thread_id]
+        let mut completed = app.threads.thread_event_channels[&thread_id]
             .store
             .lock()
             .await
@@ -585,7 +585,7 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
         completed.status = TurnStatus::Completed;
         app.maybe_generate_automatic_thread_title(&mut app_server, thread_id, &completed)
             .await;
-        assert!(app.pending_thread_titles.is_empty());
+        assert!(app.threads.pending_thread_titles.is_empty());
 
         for (id, text, phase) in [
             (
@@ -612,21 +612,21 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
                 ))),
             )
             .await;
-            assert!(app.pending_thread_titles.is_empty());
+            assert!(app.threads.pending_thread_titles.is_empty());
         }
 
         for status in [TurnStatus::Failed, TurnStatus::Interrupted] {
             completed.status = status;
             app.maybe_generate_automatic_thread_title(&mut app_server, thread_id, &completed)
                 .await;
-            assert!(app.pending_thread_titles.is_empty());
+            assert!(app.threads.pending_thread_titles.is_empty());
         }
         completed.status = TurnStatus::Completed;
         let mut later_turn = completed.clone();
         later_turn.id = "later-turn".to_string();
         app.maybe_generate_automatic_thread_title(&mut app_server, thread_id, &later_turn)
             .await;
-        assert!(app.pending_thread_titles.is_empty());
+        assert!(app.threads.pending_thread_titles.is_empty());
 
         for _ in 0..2 {
             app.handle_app_server_event(
@@ -640,7 +640,7 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
             )
             .await;
         }
-        assert_eq!(app.pending_thread_titles.len(), 1);
+        assert_eq!(app.threads.pending_thread_titles.len(), 1);
     } else {
         app.chat_widget.apply_external_edit("/rename".to_string());
         app.chat_widget
