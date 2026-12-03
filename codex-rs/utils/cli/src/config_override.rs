@@ -281,6 +281,23 @@ mod tests {
     }
 
     #[test]
+    fn accepts_published_fork_overrides() {
+        let overrides = CliConfigOverrides {
+            raw_overrides: [
+                "features.tui_task_mcp=true",
+                "ignore_cloud_config={models=true, fast_mode=false}",
+                "openai_proxy_url='http://127.0.0.1:7897'",
+            ]
+            .map(String::from)
+            .into(),
+        };
+        assert_eq!(
+            overrides.legacy_keys().expect("fork override keys").len(),
+            4
+        );
+    }
+
+    #[test]
     fn malformed_overrides_do_not_hide_unknown_fields() {
         let overrides = CliConfigOverrides {
             raw_overrides: vec!["missing-equals".into(), "future_setting=true".into()],
