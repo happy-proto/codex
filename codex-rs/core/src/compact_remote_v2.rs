@@ -571,7 +571,7 @@ async fn collect_compaction_output(
         thread_id = %sess.thread_id,
         turn_id = %turn_context.sub_id,
         stage = "response_completed",
-        background = matches!(request_kind, CompactionRequestKind::Background(_)),
+        background = matches!(request_kind, CompactionRequestKind::Background { .. }),
         %response_id,
         output_item_count,
         compaction_count,
@@ -584,7 +584,7 @@ async fn collect_compaction_output(
         );
         // A speculative request may recover at a later checkpoint without failing the turn.
         return Err(match request_kind {
-            CompactionRequestKind::Background(_) => CodexErr::Stream(message),
+            CompactionRequestKind::Background { .. } => CodexErr::Stream(message),
             CompactionRequestKind::Foreground(_) => CodexErr::Fatal(message),
         });
     }

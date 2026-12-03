@@ -599,7 +599,7 @@ impl SidePaneLayout {
         if completion.is_some() {
             companion.view.sync_turn_details(
                 &companion.cells,
-                collapse_turn_details,
+                settings.tui.collapse_turn_details,
                 /*active*/ None,
             );
         }
