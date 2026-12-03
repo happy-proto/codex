@@ -16,4 +16,5 @@ rex.set("resume.trust.codex.flags.-m", { "keep", values = 1 })
 ```
 
 实现入口是 `codex-rs/cli/src/main.rs`、`codex-rs/tui/src/program_resume.rs` 和 TUI 主事件循环。
+启动目标是远程后端或唯一选中的执行环境为远程时，不上报本机恢复命令。选中多个执行环境时，上游不提供默认环境，恢复目录取本机主会话的目录。
 保持会话格式和现有 resume CLI 兼容。发布 CI 运行 `program_resume` 模块测试。更新时检查参数逐项编码、超限后撤销旧记录、主动退出和 PTY 断开的区别。
