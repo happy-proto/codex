@@ -43,7 +43,7 @@ async fn workspace_background_voice_close_keeps_its_last_caption_through_queued_
     app.chat_widget
         .handle_thread_session_quiet(test_thread_session(target, app.config.cwd.to_path_buf()));
     let pending = app.pending_side_composers.remove(&source).unwrap();
-    app.side_companions.insert(
+    app.threads.side_companions.insert(
         source,
         side::SideCompanion {
             route: pending.route,
@@ -86,7 +86,10 @@ async fn workspace_background_voice_close_keeps_its_last_caption_through_queued_
     .await
     .unwrap();
     assert!(app.background_voice.is_none());
-    let projection = app.side_companions[&source].projection.as_ref().unwrap();
+    let projection = app.threads.side_companions[&source]
+        .projection
+        .as_ref()
+        .unwrap();
     assert!(
         projection
             .realtime_transcript_cells_for_replay()
@@ -98,7 +101,7 @@ async fn workspace_background_voice_close_keeps_its_last_caption_through_queued_
             app.handle_side_projection_event(route, *event);
         }
     }
-    let text = app.side_companions[&source]
+    let text = app.threads.side_companions[&source]
         .cells
         .iter()
         .flat_map(|cell| cell.transcript_lines(100))
@@ -109,7 +112,7 @@ async fn workspace_background_voice_close_keeps_its_last_caption_through_queued_
     assert_eq!(app.transcript_cells.len(), foreground_cells);
     assert_eq!(app.current_displayed_thread_id(), Some(target));
     assert!(
-        app.pending_realtime_transcript_replay[&source]
+        app.threads.pending_realtime_transcript_replay[&source]
             .iter()
             .any(|record| record.text == "last background caption")
     );

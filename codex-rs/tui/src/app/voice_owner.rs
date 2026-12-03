@@ -83,6 +83,7 @@ impl App {
                 {
                     pending.projection = Some(owner);
                 } else if let Some(companion) = self
+                    .threads
                     .side_companions
                     .get_mut(&route.thread_id)
                     .filter(|companion| companion.route == route)
