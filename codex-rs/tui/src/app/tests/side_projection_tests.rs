@@ -96,7 +96,7 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
     sender.side_projection.set(route).unwrap();
     let (_, display, bottom) = app.chat_widget.take_side_display(100);
     let background_history = plain_line_cell("background history");
-    app.side_companions.insert(
+    app.threads.side_companions.insert(
         side_thread,
         side::SideCompanion {
             route,
@@ -153,7 +153,7 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
             .contains_key(&(main_thread, "foreground-turn".into()))
     );
     assert_eq!(
-        app.side_companions[&side_thread]
+        app.threads.side_companions[&side_thread]
             .projection
             .as_ref()
             .unwrap()
@@ -228,7 +228,7 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
             other => panic!("expected side projection event, got {other:?}"),
         }
     }
-    let stream_text = match app.side_companions[&side_thread]
+    let stream_text = match app.threads.side_companions[&side_thread]
         .projection
         .as_deref()
         .unwrap()
@@ -248,8 +248,8 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
     );
     assert_eq!(app.current_displayed_thread_id(), Some(main_thread));
     assert_eq!(app.transcript_cells.len(), 1);
-    let initial_background_cells = app.side_companions[&side_thread].cells.len();
-    let reasoning = app.side_companions[&side_thread]
+    let initial_background_cells = app.threads.side_companions[&side_thread].cells.len();
+    let reasoning = app.threads.side_companions[&side_thread]
         .cells
         .iter()
         .flat_map(|cell| cell.transcript_lines(120))
@@ -279,7 +279,7 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
     };
     app.handle_side_projection_event(stale, event);
     assert_eq!(
-        app.side_companions[&side_thread].cells.len(),
+        app.threads.side_companions[&side_thread].cells.len(),
         initial_background_cells
     );
     sender.send(insert_history_event("new side item"));
@@ -293,7 +293,7 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
     assert_eq!(event_route, route);
     app.handle_side_projection_event(event_route, event);
     assert_eq!(
-        app.side_companions[&side_thread].cells.len(),
+        app.threads.side_companions[&side_thread].cells.len(),
         initial_background_cells + 1
     );
     assert_eq!(app.transcript_cells.len(), 1);
@@ -327,7 +327,7 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
             other => panic!("unexpected foreground event from projection: {other:?}"),
         }
     }
-    let text = app.side_companions[&side_thread]
+    let text = app.threads.side_companions[&side_thread]
         .cells
         .iter()
         .flat_map(|cell| cell.transcript_lines(120))

@@ -11,7 +11,7 @@ impl App {
         notification: &ServerNotification,
     ) {
         if self.current_displayed_thread_id() == Some(thread_id)
-            || self.abandoned_side_threads.contains(&thread_id)
+            || self.threads.abandoned_side_threads.contains(&thread_id)
             || matches!(
                 notification,
                 ServerNotification::ThreadRealtimeSdp(_)
@@ -29,7 +29,7 @@ impl App {
         {
             return;
         }
-        if let Some(companion) = self.side_companions.get_mut(&thread_id)
+        if let Some(companion) = self.threads.side_companions.get_mut(&thread_id)
             && let Some(widget) = companion.projection.as_mut()
         {
             // These are live events for the original widget, not snapshot replay.
@@ -55,7 +55,7 @@ impl App {
     }
 
     pub(super) fn tick_side_projections(&mut self, frames: &tui::FrameRequester) {
-        for (thread_id, companion) in &mut self.side_companions {
+        for (thread_id, companion) in &mut self.threads.side_companions {
             let widget = companion.projection.as_deref_mut().or_else(|| {
                 self.background_voice
                     .as_deref_mut()
@@ -78,6 +78,7 @@ impl App {
         event: AppEvent,
     ) {
         let Some(companion) = self
+            .threads
             .side_companions
             .get_mut(&route.thread_id)
             .filter(|companion| companion.route == route)

@@ -1,7 +1,6 @@
 //! Lay out paired conversations and handle pointer resizing for both workspace dividers.
 
 use super::App;
-use super::agents_overview::AGENTS_OVERVIEW_VIEW_ID;
 use super::side::SideCompanion;
 use super::sidebar;
 use super::sidebar::PaneFocus;
@@ -588,7 +587,7 @@ impl SidePaneLayout {
         if completion.is_some() {
             companion.view.sync_turn_details(
                 &companion.cells,
-                collapse_turn_details,
+                settings.tui.collapse_turn_details,
                 /*active*/ None,
             );
         }

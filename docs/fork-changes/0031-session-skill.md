@@ -6,7 +6,8 @@ app-server RPC 执行，TUI 可以独立退出或重新连接。
 
 **Breaking change** 交互式 CLI 默认不启动 `codex_tui` 任务 MCP。
 模型使用内置 `codex-session` skill 和 `codex task`。依赖旧工具的调用者
-可在启动 fork TUI 时使用 `-c features.tui_task_mcp=true`。
+可在启动 fork TUI 时使用 `--enable tui_task_mcp`。
+已使用 `-c features.tui_task_mcp=true` 的调用也受兼容清单支持。
 该兼容开关启用原有客户端托管实现。
 支持文件预览的本地 TUI 可单独提供上游 `open_in_codex`，由调用会话所属的 TUI
 排队显示文件。只启用预览时，MCP 工具列表和调用分发均只允许预览，
