@@ -22,7 +22,7 @@ async fn pair() -> Result<(Box<App>, tui::Tui, ThreadId, ThreadId)> {
     let side = ThreadId::new();
     app.primary_thread_id = Some(main);
     app.threads.side_threads.insert(side, SideThreadState::new(main));
-    app.sidebars.entry(Some(main)).or_default().show(
+    app.threads.sidebars.entry(Some(main)).or_default().show(
         sidebar::SidebarContent::Chat(side),
         sidebar::PaneFocus::Main,
     );
