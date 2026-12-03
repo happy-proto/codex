@@ -16,14 +16,14 @@ pub(super) fn fields(path: &str) -> &'static str {
             experimental_realtime_ws_startup_context experimental_thread_store
             experimental_thread_store_endpoint experimental_use_unified_exec_tool features feedback file_opener
             forced_chatgpt_workspace_id forced_login_method ghost_snapshot goals hide_agent_reasoning history
-            hooks include_apps_instructions include_collaboration_mode_instructions include_environment_context
+            hooks ignore_cloud_config include_apps_instructions include_collaboration_mode_instructions include_environment_context
             include_environment_context_time include_permissions_instructions instructions
             js_repl_node_module_dirs js_repl_node_path log_dir marketplaces mcp_enterprise_managed_auth
             mcp_oauth_callback_port mcp_oauth_callback_url mcp_oauth_credentials_store
             mcp_optional_startup_grace_ms mcp_servers memories model model_auto_compact_token_limit
             model_auto_compact_token_limit_scope model_catalog_json model_context_window model_instructions_file
             model_post_turn_compact_threshold_percent model_provider model_providers model_reasoning_effort
-            model_reasoning_summary model_verbosity notice notify openai_base_url orchestrator oss_provider otel
+            model_reasoning_summary model_verbosity notice notify openai_base_url openai_proxy_url orchestrator oss_provider otel
             permissions personality plan_mode_reasoning_effort plugins profile profiles
             project_doc_fallback_filenames project_doc_max_bytes project_root_markers projects realtime
             responses responses_api_metadata review_model rollout_trace sandbox_mode sandbox_workspace_write
@@ -31,6 +31,8 @@ pub(super) fn fields(path: &str) -> &'static str {
             suppress_unstable_features_warning thread_unload_delay_secs tool_output_token_limit tool_suggest
             tools tui web_search windows",
         ),
+        // 已发布的 fork 覆盖项继续可用。
+        "ignore_cloud_config" => "chronicle fast_mode models ultrafast_mode",
         "agents" => "* default_subagent_model default_subagent_reasoning_effort enabled interrupt_message
             job_max_runtime_seconds max_concurrent_threads_per_session max_depth max_threads",
         "agents.*" => "config_file description nickname_candidates",
@@ -146,7 +148,7 @@ pub(super) fn fields(path: &str) -> &'static str {
             subagent_default_context_limits subagent_thread_environments suppress_model_change_announcements
             system_proxy_fallback telepathy terminal_resize_reflow terminal_visualization_instructions
             token_budget tool_call_mcp_elicitation tool_registry tool_search tool_search_always_defer_mcp_tools
-            tool_suggest transcript_v2 tui_app_server tui_dots tui_extensions_statusline tui_multi_backend tui_workspace
+            tool_suggest transcript_v2 tui_app_server tui_dots tui_extensions_statusline tui_multi_backend tui_task_mcp tui_workspace
             ultrafast_mode unavailable_dummy_tools unbounded_connection_retries undo unified_exec
             unified_exec_tty unified_exec_zsh_fork unified_image_budget untrusted_as_tool_output
             use_agent_identity use_legacy_landlock use_linux_sandbox_bwrap use_xaa utc_environment_date
