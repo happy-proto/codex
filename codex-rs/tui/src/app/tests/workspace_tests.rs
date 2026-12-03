@@ -21,8 +21,10 @@ async fn pair() -> Result<(Box<App>, tui::Tui, ThreadId, ThreadId)> {
     let main = ThreadId::new();
     let side = ThreadId::new();
     app.primary_thread_id = Some(main);
-    app.side_threads.insert(side, SideThreadState::new(main));
-    app.sidebars.entry(Some(main)).or_default().show(
+    app.threads
+        .side_threads
+        .insert(side, SideThreadState::new(main));
+    app.threads.sidebars.entry(Some(main)).or_default().show(
         sidebar::SidebarContent::Chat(side),
         sidebar::PaneFocus::Main,
     );
@@ -30,7 +32,7 @@ async fn pair() -> Result<(Box<App>, tui::Tui, ThreadId, ThreadId)> {
         .handle_thread_session(test_thread_session(side, app.config.cwd.to_path_buf()));
     app.chat_widget.insert_str("side draft\nsecond side line");
     let (_, display, bottom) = app.chat_widget.take_side_display(40);
-    app.side_companions.insert(
+    app.threads.side_companions.insert(
         side,
         side::SideCompanion {
             route: crate::app_event_sender::SideProjectionRoute {
@@ -71,7 +73,7 @@ async fn workspace_passive_generation_speed_survives_idle_focus_and_rejects_fini
         .await?;
     assert!(app.chat_widget.live_generation_speed_target().is_none());
     assert!(app.has_live_generation_speed_target());
-    let target = app.side_companions[&side]
+    let target = app.threads.side_companions[&side]
         .bottom
         .workspace_generation_speed_target(side)
         .unwrap();
@@ -84,7 +86,7 @@ async fn workspace_passive_generation_speed_survives_idle_focus_and_rejects_fini
     assert_eq!(app.current_displayed_thread_id(), Some(main));
     app.enqueue_thread_notification(side, start("first"))
         .await?;
-    let recovered = app.side_companions[&side]
+    let recovered = app.threads.side_companions[&side]
         .bottom
         .workspace_generation_speed_target(side)
         .unwrap();
@@ -111,7 +113,7 @@ async fn workspace_passive_generation_speed_survives_idle_focus_and_rejects_fini
     app.finish_live_generation_speed(target, Some(999.0));
     let text = side_frame(&mut app, &mut tui, Size::new(150, 24))?;
     assert!(!text.contains("token/s"), "{text}");
-    let current = app.side_companions[&side]
+    let current = app.threads.side_companions[&side]
         .bottom
         .workspace_generation_speed_target(side)
         .unwrap();

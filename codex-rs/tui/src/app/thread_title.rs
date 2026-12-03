@@ -65,7 +65,7 @@ impl App {
         {
             return None;
         }
-        let channel = self.thread_event_channels.get(&thread_id)?;
+        let channel = self.threads.thread_event_channels.get(&thread_id)?;
         let store = channel.store.lock().await;
         if !store.turns.is_empty()
             || store.session.as_ref().is_some_and(|session| {
@@ -99,7 +99,7 @@ impl App {
         {
             return;
         }
-        let Some(channel) = self.thread_event_channels.get(&thread_id) else {
+        let Some(channel) = self.threads.thread_event_channels.get(&thread_id) else {
             return;
         };
         let conversation = {
