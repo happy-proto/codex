@@ -1,4 +1,4 @@
-"""用已构建 CLI 验证启动和 resume 的 OSC 7 本机目录契约，不访问真实凭据或模型。"""
+"""用已构建 CLI 验证本机会话的 OSC 7 生命周期，不访问真实凭据或模型。"""
 
 import fcntl
 import http.client
@@ -113,14 +113,15 @@ class TerminalProcess:
     def wait_for(self, predicate, timeout=25):
         deadline = time.monotonic() + timeout
         while not predicate() and time.monotonic() < deadline:
-            if self.process.poll() is not None:
-                break
             if not select.select([self.master], [], [], 0.1)[0]:
                 continue
             try:
-                self.output.extend(os.read(self.master, 65536))
+                chunk = os.read(self.master, 65536)
             except OSError:
                 break
+            if not chunk:
+                break
+            self.output.extend(chunk)
             for query, answer in [
                 (b"\x1b[6n", b"\x1b[1;1R"),
                 (b"\x1b[?u", b"\x1b[?7u\x1b[?1;2c"),
@@ -152,7 +153,7 @@ class TerminalProcess:
     os.environ.get("CODEX_FORK_TEST_BINARY"), "需要已经构建的 fork CLI"
 )
 class TerminalCwdTests(unittest.TestCase):
-    def test_startup_and_resume_use_local_authority_and_saved_directory(self):
+    def test_reports_startup_resume_cd_and_exit_directories(self):
         binary = str(Path(os.environ["CODEX_FORK_TEST_BINARY"]).resolve())
         server = LoopbackHTTPServer(("127.0.0.1", 0), MockResponses)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -172,6 +173,8 @@ class TerminalCwdTests(unittest.TestCase):
                 "requires_openai_auth = false\nsupports_websockets = false\n"
                 f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
                 f"[projects.{json.dumps(str(saved), ensure_ascii=False)}]\n"
+                'trust_level = "trusted"\n'
+                f"[projects.{json.dumps(str(root))}]\n"
                 'trust_level = "trusted"\n'
             )
             env = {**os.environ, "CODEX_HOME": str(home), "TERM": "xterm-256color"}
@@ -201,8 +204,24 @@ class TerminalCwdTests(unittest.TestCase):
             try:
                 resumed.wait_for(lambda: bool(resumed.uris()))
                 self.assert_local_cwd(resumed, saved)
+                resumed.wait_for(
+                    lambda: rollout.read_bytes().count(b'"task_complete"') >= 2
+                )
+                self.submit_command(resumed, b"/cd ..")
+                resumed.wait_for(lambda: len(resumed.uris()) == 2)
+                self.assert_local_cwd(resumed, root)
+                self.submit_command(resumed, b"/quit")
+                resumed.wait_for(lambda: len(resumed.uris()) == 3)
+                self.assert_local_cwd(resumed, launch)
+                self.assertEqual(resumed.process.wait(timeout=10), 0)
             finally:
                 resumed.close()
+
+    def submit_command(self, process, command):
+        start = len(process.output)
+        os.write(process.master, command)
+        process.wait_for(lambda: command in process.output[start:])
+        os.write(process.master, b"\r")
 
     def assert_local_cwd(self, process, expected):
         uri = urlparse(process.uris()[-1])
