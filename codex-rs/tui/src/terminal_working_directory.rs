@@ -12,6 +12,14 @@ pub(crate) struct TerminalWorkingDirectory {
 }
 
 impl TerminalWorkingDirectory {
+    pub(crate) fn restore_launch_directory(&mut self) -> io::Result<()> {
+        if self.last_written.is_some() {
+            let cwd = std::env::current_dir()?;
+            self.update(&cwd, /*local_workspace*/ true)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn update(&mut self, cwd: &Path, local_workspace: bool) -> io::Result<()> {
         let stdout = io::stdout();
         self.write_for(
