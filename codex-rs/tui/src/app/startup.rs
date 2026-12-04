@@ -1428,10 +1428,7 @@ See the Codex keymap documentation for supported actions and examples."
         backends.settings = backend_settings;
 
         let mut parked_side_completions = HashMap::<_, Vec<AppEvent>>::new();
-        let exit_reason_result = if let Some(exit_reason) = pre_loop_exit_reason {
-            Ok(exit_reason)
-        } else {
-            loop {
+        let exit_reason_result = loop {
                 if managed_worktree.is_none() {
                     app.release_abandoned_startup(&mut backends).await;
                 }
@@ -2093,7 +2090,6 @@ See the Codex keymap documentation for supported actions and examples."
                     }
                     AppRunControl::Exit(reason) => break Ok(reason),
                 }
-            }
         };
         if matches!(
             exit_reason_result,
