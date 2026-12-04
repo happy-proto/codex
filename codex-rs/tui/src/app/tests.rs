@@ -4285,6 +4285,9 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         assert_eq!(app.active_thread_id(), Some(expected));
     }
 
+    // Check that the prompt started, then deliver its completion before
+    // snapshotting the dock with an idle side chat.
+    let mut saw_side_turn_started = false;
     loop {
         let event = time::timeout(
             std::time::Duration::from_secs(/*secs*/ 2),
@@ -4293,8 +4296,9 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         .await
         .expect("app-server should emit an event")
         .expect("app-server event stream should remain open");
+        let mut side_turn_completed = false;
         if let codex_app_server_client::AppServerEvent::ServerNotification(notification) =
-            event.event
+            &event.event
         {
             match notification.as_ref() {
                 ServerNotification::ThreadStarted(started)
@@ -4304,14 +4308,24 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
                 }
                 ServerNotification::TurnStarted(started) => {
                     assert_eq!(started.thread_id, side_thread_id.to_string());
-                    break;
+                    saw_side_turn_started = true;
+                }
+                ServerNotification::TurnCompleted(completed) => {
+                    side_turn_completed = completed.thread_id == side_thread_id.to_string();
                 }
                 _ => {}
             }
         }
+        app.handle_backend_event(&app_server, event).await;
+        if side_turn_completed {
+            break;
+        }
     }
+    app.drain_active_thread_events(&mut tui).await?;
+    drain_app_events(&mut app, &mut tui, &mut app_server, &mut app_event_rx).await?;
 
     assert!(saw_thread_started);
+    assert!(saw_side_turn_started);
     assert_eq!(
         app.config.permissions.permission_profile(),
         &PermissionProfile::read_only()
