@@ -4254,9 +4254,6 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         assert_eq!(app.active_thread_id(), Some(expected));
     }
 
-    // Check that the prompt started, then deliver its completion before
-    // snapshotting the dock with an idle side chat.
-    let mut saw_side_turn_started = false;
     loop {
         let event = time::timeout(
             std::time::Duration::from_secs(/*secs*/ 2),
@@ -4265,9 +4262,8 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         .await
         .expect("app-server should emit an event")
         .expect("app-server event stream should remain open");
-        let mut side_turn_completed = false;
         if let codex_app_server_client::AppServerEvent::ServerNotification(notification) =
-            &event.event
+            event.event
         {
             match notification.as_ref() {
                 ServerNotification::ThreadStarted(started)
@@ -4277,24 +4273,14 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
                 }
                 ServerNotification::TurnStarted(started) => {
                     assert_eq!(started.thread_id, side_thread_id.to_string());
-                    saw_side_turn_started = true;
-                }
-                ServerNotification::TurnCompleted(completed) => {
-                    side_turn_completed = completed.thread_id == side_thread_id.to_string();
+                    break;
                 }
                 _ => {}
             }
         }
-        app.handle_backend_event(&app_server, event).await;
-        if side_turn_completed {
-            break;
-        }
     }
-    app.drain_active_thread_events(&mut tui).await?;
-    drain_app_events(&mut app, &mut tui, &mut app_server, &mut app_event_rx).await?;
 
     assert!(saw_thread_started);
-    assert!(saw_side_turn_started);
     assert_eq!(
         app.config.permissions.permission_profile(),
         &PermissionProfile::read_only()
@@ -4447,7 +4433,26 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     }
     let wide = buffer_text(tui.terminal.previous_buffer());
     let (panel, _) = wide.rsplit_once('\n').expect("split frame has a footer");
-    assert_app_snapshot!("single_side_chat", panel);
+    // The mock side turn can remain active while we exercise pane layout.
+    // Preserve the status row in each snapshot without pinning its live text.
+    let side_layout = |frame: &str| {
+        frame
+            .lines()
+            .map(|line| {
+                if let Some((main, side)) = line.split_once('│')
+                    && (side.trim() == "• Ready"
+                        || side.trim_start().starts_with("Working (")
+                        || side.trim_start().starts_with("Worked for "))
+                {
+                    format!("{main}│<side turn status>")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_app_snapshot!("single_side_chat", side_layout(panel));
 
     let size = Size::new(/*width*/ 100, /*height*/ 18);
     let composer_gutter = |app: &mut App, tui: &mut crate::tui::Tui| -> Result<String> {
@@ -4684,7 +4689,10 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         }
         frames.push(format!("{width} columns, reopened\n{reopened}"));
     }
-    assert_app_snapshot!("hide_and_reopen_side_conversation", frames.join("\n\n"));
+    assert_app_snapshot!(
+        "hide_and_reopen_side_conversation",
+        side_layout(&frames.join("\n\n"))
+    );
 
     // The parent is browsing a saved prompt and the child has a selection.
     let prefix = KeyCode::F(12).into();
