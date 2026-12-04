@@ -9,6 +9,7 @@ import re
 import select
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
 import threading
@@ -93,6 +94,14 @@ class TerminalProcess:
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
         try:
+            # 新会话需要把 PTY 设为控制终端，才能走正常的终端输入链路。
+            launcher = (
+                "import fcntl, os, sys, termios; "
+                "fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
+                "os.execv(sys.argv[1], sys.argv[1:])"
+            )
+            if sys.platform == "linux":
+                command = [sys.executable, "-c", launcher, *command]
             self.process = subprocess.Popen(
                 command,
                 cwd=cwd,
@@ -132,7 +141,8 @@ class TerminalProcess:
                     os.write(self.master, answer)
                     self.answered[query] = count
         if not predicate():
-            raise AssertionError("CLI 未完成隔离的目录验收场景")
+            tail = bytes(self.output[-1600:])
+            raise AssertionError(f"CLI 未完成隔离的目录验收场景，终端输出尾部 {tail!r}")
 
     def uris(self):
         return [
@@ -169,6 +179,7 @@ class TerminalCwdTests(unittest.TestCase):
                 "analytics.enabled = false\nfeatures.daemon_auto_start = false\n"
                 "features.shell_snapshot = false\n"
                 'tui.resume_cwd = "session"\n'
+                "tui.disable_paste_burst = true\n"
                 '[model_providers.test]\nname = "Mock"\nwire_api = "responses"\n'
                 "requires_openai_auth = false\nsupports_websockets = false\n"
                 f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
@@ -222,21 +233,16 @@ class TerminalCwdTests(unittest.TestCase):
                         if path not in existing_rollouts
                     )
                 )
-                self.submit_command(changing, b"/cd ..")
+                changing.wait_for(lambda: b"Worked for" in changing.output)
+                os.write(changing.master, b"/cd ..\r")
                 changing.wait_for(lambda: len(changing.uris()) == 2)
                 self.assert_local_cwd(changing, root)
-                self.submit_command(changing, b"/quit")
+                os.write(changing.master, b"/quit\r")
                 changing.wait_for(lambda: len(changing.uris()) == 3)
                 self.assert_local_cwd(changing, launch)
                 self.assertEqual(changing.process.wait(timeout=10), 0)
             finally:
                 changing.close()
-
-    def submit_command(self, process, command):
-        start = len(process.output)
-        os.write(process.master, command)
-        process.wait_for(lambda: command in process.output[start:])
-        os.write(process.master, b"\r")
 
     def assert_local_cwd(self, process, expected):
         uri = urlparse(process.uris()[-1])
