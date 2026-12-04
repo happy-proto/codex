@@ -2099,6 +2099,7 @@ See the Codex keymap documentation for supported actions and examples."
                     }
                     AppRunControl::Exit(reason) => break Ok(reason),
                 }
+            }
         };
         // Let the pending terminal poll unwind while the app server shuts down.
         tui.pause_events();
