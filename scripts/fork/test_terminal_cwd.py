@@ -204,18 +204,33 @@ class TerminalCwdTests(unittest.TestCase):
             try:
                 resumed.wait_for(lambda: bool(resumed.uris()))
                 self.assert_local_cwd(resumed, saved)
-                resumed.wait_for(
-                    lambda: rollout.read_bytes().count(b'"task_complete"') >= 2
-                )
-                self.submit_command(resumed, b"/cd ..")
-                resumed.wait_for(lambda: len(resumed.uris()) == 2)
-                self.assert_local_cwd(resumed, root)
-                self.submit_command(resumed, b"/quit")
-                resumed.wait_for(lambda: len(resumed.uris()) == 3)
-                self.assert_local_cwd(resumed, launch)
-                self.assertEqual(resumed.process.wait(timeout=10), 0)
             finally:
                 resumed.close()
+
+            # 使用独立存档验证 /cd，避免依赖恢复线程的首条 prompt 写入原文件。
+            existing_rollouts = set((home / "sessions").rglob("*.jsonl"))
+            changing = TerminalProcess(
+                options + ["-C", str(saved), "Verify change directory"], launch, env
+            )
+            try:
+                changing.wait_for(lambda: bool(changing.uris()))
+                self.assert_local_cwd(changing, saved)
+                changing.wait_for(
+                    lambda: any(
+                        b'"task_complete"' in path.read_bytes()
+                        for path in (home / "sessions").rglob("*.jsonl")
+                        if path not in existing_rollouts
+                    )
+                )
+                self.submit_command(changing, b"/cd ..")
+                changing.wait_for(lambda: len(changing.uris()) == 2)
+                self.assert_local_cwd(changing, root)
+                self.submit_command(changing, b"/quit")
+                changing.wait_for(lambda: len(changing.uris()) == 3)
+                self.assert_local_cwd(changing, launch)
+                self.assertEqual(changing.process.wait(timeout=10), 0)
+            finally:
+                changing.close()
 
     def submit_command(self, process, command):
         start = len(process.output)
