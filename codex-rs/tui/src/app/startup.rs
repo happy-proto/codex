@@ -2281,7 +2281,6 @@ See the Codex keymap documentation for supported actions and examples."
                     }
                     AppRunControl::Exit(reason) => break Ok(reason),
                 }
-            }
         };
         if matches!(
             exit_reason_result,
