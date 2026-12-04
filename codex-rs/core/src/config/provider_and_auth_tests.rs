@@ -915,4 +915,3 @@ async fn invalid_openai_proxy_is_rejected_without_credentials() {
         assert!(!err.to_string().contains("proxy-secret"));
     }
 }
-
