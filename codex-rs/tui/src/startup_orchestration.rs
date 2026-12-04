@@ -1133,7 +1133,7 @@ pub(super) async fn run_main_inner(
         && std::env::var_os(codex_exec_server::CODEX_EXEC_SERVER_URL_ENV_VAR).is_none()
         && cli.config_overrides.raw_overrides.is_empty()
         && cli.config_profile_v2.is_none()
-        && cli.resume_approval_preset.is_none()
+        && cli.initial_approval_preset.is_none()
         && !cli.oss
         && !cli.bypass_hook_trust
         && cli.sandbox_mode.is_none()
