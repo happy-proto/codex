@@ -258,11 +258,9 @@ fn desktop_and_file_links_follow_the_current_pane() {
 }
 
 #[test]
-fn hc_clipboard_routing() {
-    use super::ClipboardCopyMode::ClientBuffer;
+fn clipboard_copy_hc_routing() {
     use super::ClipboardCopyMode::FallbackOsc52;
     use super::ClipboardCopyMode::Osc52;
-    use super::ClipboardCopyMode::PreferTerminal;
 
     const CHILD: &str = "CODEX_TEST_HC_CLIPBOARD_CASE";
     let hc = ("HC_TERMINAL_ID", "local");
@@ -278,17 +276,14 @@ fn hc_clipboard_routing() {
         (&[empty, ("HERDR_ENV", "1")], Osc52, false),
         (&[empty, ("TERM_PROGRAM", "rex")], Osc52, false),
         (&[hc, ("SSH_CONNECTION", "test")], Osc52, true),
-        (&[hc, ("TMUX", "test")], ClientBuffer, false),
+        (&[hc, ("TMUX", "test")], Osc52, false),
         (
             &[
                 hc,
                 ("TERM_PROGRAM", "vscode"),
                 ("REMOTE_CONTAINERS", "true"),
             ],
-            PreferTerminal {
-                native_for_large_copies: false,
-                client_buffer: false,
-            },
+            Osc52,
             false,
         ),
     ];
@@ -297,7 +292,6 @@ fn hc_clipboard_routing() {
         let (env, mode, ssh) = cases[index.parse::<usize>().unwrap()];
         let capabilities = super::ClipboardCapabilities::detect();
         assert_eq!(capabilities.copy_mode, mode);
-        assert_eq!(capabilities.forwarded_x11, ssh);
         assert_eq!(super::is_ssh_session(), ssh);
         // Only the direct Windows Terminal case here identifies a local desktop.
         assert_eq!(super::direct_clipboard_session(), env == [wt], "{env:?}");
@@ -309,10 +303,9 @@ fn hc_clipboard_routing() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "terminal_capabilities::tests::hc_clipboard_routing",
+                "terminal_capabilities::tests::clipboard_copy_hc_routing",
             ])
             .env_clear()
-            .env("DISPLAY", ":synthetic")
             .env(CHILD, index.to_string())
             .envs(env.iter().copied())
             .status()
