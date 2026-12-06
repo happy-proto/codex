@@ -123,6 +123,7 @@ mod extensions;
 mod external_agent_migration;
 mod external_auth;
 mod filters;
+mod fork_schedule;
 mod fs_watch;
 mod fuzzy_file_search;
 mod gateway_oauth_notifications;
@@ -1032,6 +1033,20 @@ pub async fn run_main_with_transport_options(
             .as_path()
             .join("app-server-daemon/settings.json")
     });
+    let scheduler = match &transport {
+        AppServerTransport::UnixSocket { socket_path } if managed_daemon => {
+            match fork_schedule::Scheduler::open(config.codex_home.as_path(), socket_path.clone())
+                .await
+            {
+                Ok(scheduler) => Some(Arc::new(scheduler)),
+                Err(error) => {
+                    warn!(%error, "could not initialize the Codex scheduler");
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
     let processor_handle = tokio::spawn({
         let auth_manager = Arc::clone(&auth_manager);
         let initialize_notification_sender = outgoing_message_sender.clone();
@@ -1068,7 +1083,16 @@ pub async fn run_main_with_transport_options(
             .then_some(plugin_startup_config),
         });
         processor.remote_control_processor.daemon_settings_file = daemon_settings_file;
+        processor.scheduler = scheduler;
         let processor = Arc::new(processor);
+        let (scheduled_workers_tx, mut scheduled_workers_rx) = tokio::sync::watch::channel(0);
+        if let Some(scheduler) = &processor.scheduler {
+            tokio::spawn(Arc::clone(scheduler).serve(
+                transport_shutdown_token.clone(),
+                processor.turn_admission.clone(),
+                scheduled_workers_tx.clone(),
+            ));
+        }
         let mut thread_created_rx = processor.thread_created_receiver();
         let mut running_turn_count_rx = processor.subscribe_running_assistant_turn_count();
         let mut active_admissions_rx = processor.turn_admission.subscribe_active();
@@ -1079,6 +1103,7 @@ pub async fn run_main_with_transport_options(
         let mut remote_control_status = remote_control_status_rx.borrow().clone();
         let transport_shutdown_token = transport_shutdown_token.clone();
         async move {
+            let _scheduled_workers_tx = scheduled_workers_tx;
             let recovery_task = if managed_daemon {
                 match daemon_thread_recovery::start_recovery(
                     recovery_file.clone(),
@@ -1116,7 +1141,8 @@ pub async fn run_main_with_transport_options(
             let exit_reason = loop {
                 // Sample submissions first: one can publish a running turn before
                 // releasing its permit, and shutdown must observe that new turn.
-                let active_admissions = *active_admissions_rx.borrow_and_update();
+                let active_admissions = *active_admissions_rx.borrow_and_update()
+                    + *scheduled_workers_rx.borrow_and_update();
                 let running_turn_count = *running_turn_count_rx.borrow_and_update();
                 let ready_to_exit = matches!(
                     shutdown_state.update(running_turn_count, active_admissions, connections.len()),
@@ -1170,6 +1196,7 @@ pub async fn run_main_with_transport_options(
                             warn!("turn admission watcher closed during graceful restart drain");
                         }
                     }
+                    Ok(()) = scheduled_workers_rx.changed(), if shutdown_state.requested() => {}
                     event = transport_event_rx.recv() => {
                         let Some(event) = event else {
                             break "transport_channel_closed";
