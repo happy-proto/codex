@@ -4118,7 +4118,7 @@ enabled = true
                 "--remote".to_string(),
                 "wss://example.com:443/".to_string(),
             ],
-            stop_hint: "press ctrl + x".to_string(),
+            stop_hint: Some("press ctrl + x".to_string()),
         });
         let exit_info = finish_tui(Ok(exit_info), Some("CODEX_REMOTE_TOKEN")).unwrap();
         assert_eq!(
