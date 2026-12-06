@@ -102,10 +102,15 @@ codex-utils-absolute-path = { workspace = true }
 codex-utils-json-to-toml = { workspace = true }
 codex-utils-path-uri = { workspace = true }
 chrono = { workspace = true }
+codex-uds = { workspace = true }
+codex-worktree = { workspace = true }
+gethostname = { workspace = true }
+jiff = "=0.2.38"
 clap = { workspace = true, features = ["derive"] }
 futures = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sqlx = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
@@ -138,7 +143,6 @@ codex-windows-sandbox = { workspace = true }
 codex-message-board = { workspace = true }
 codex-message-board-mcp = { workspace = true }
 zip = { workspace = true }
-codex-uds = { workspace = true }
 app_test_support = { workspace = true }
 axum = { workspace = true, default-features = false, features = [
     "http1",
@@ -165,7 +169,6 @@ rmcp = { workspace = true, default-features = false, features = [
 ] }
 serial_test = { workspace = true }
 shlex = { workspace = true }
-sqlx = { workspace = true }
 tar = { workspace = true }
 test-case = "3.3.1"
 tokio-rustls = { workspace = true }

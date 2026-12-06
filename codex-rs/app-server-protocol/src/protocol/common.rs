@@ -577,6 +577,20 @@ client_request_definitions! {
         response: v2::UserVerificationCancelResponse,
     },
 
+    #[experimental("fork/schedule")]
+    ForkSchedule => "fork/schedule" {
+        params: v2::ForkScheduleParams,
+        serialization: None,
+        response: v2::ForkScheduleResponse,
+    },
+
+    #[experimental("fork/schedule/start")]
+    ForkScheduleStart => "fork/schedule/start" {
+        params: v2::ForkScheduleStartParams,
+        serialization: thread_id(params.thread_id),
+        response: v2::ForkScheduleStartResponse,
+    },
+
     /// NEW APIs
     // Thread lifecycle
     // Uses `inspect_params` because only some fields are experimental.

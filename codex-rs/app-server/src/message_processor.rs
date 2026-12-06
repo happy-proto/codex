@@ -157,6 +157,7 @@ fn reject_removed_permission_profile(request: &JSONRPCRequest) -> Result<(), JSO
 }
 
 pub(crate) struct MessageProcessor {
+    pub(crate) scheduler: Option<Arc<crate::fork_schedule::Scheduler>>,
     pub(crate) turn_admission: TurnAdmission,
     user_verification: Arc<crate::user_verification::Service>,
     outgoing: Arc<OutgoingMessageSender>,
@@ -714,6 +715,7 @@ impl MessageProcessor {
             turn_processor,
             windows_sandbox_processor,
             request_serialization_queues,
+            scheduler: None,
         }
     }
 
@@ -1082,6 +1084,7 @@ impl MessageProcessor {
             ClientRequest::ThreadSample { .. }
             | ClientRequest::ThreadGuardianReview { .. }
             | ClientRequest::TurnStart { .. }
+            | ClientRequest::ForkScheduleStart { .. }
             | ClientRequest::TurnSteer { .. }
             | ClientRequest::ReviewStart { .. }
             | ClientRequest::ThreadCompactStart { .. }
@@ -1857,6 +1860,62 @@ impl MessageProcessor {
                 self.catalog_processor
                     .mock_experimental_method(params)
                     .await
+            }
+            ClientRequest::ForkSchedule { params, .. } => {
+                let scheduler = self.scheduler.as_ref().ok_or_else(|| {
+                    invalid_request("scheduling requires a managed app-server daemon")
+                })?;
+                scheduler
+                    .request(params)
+                    .await
+                    .map(|response| Some(response.into()))
+                    .map_err(|error| invalid_request(error.to_string()))
+            }
+            ClientRequest::ForkScheduleStart { params, .. } => {
+                let scheduler = self.scheduler.as_ref().ok_or_else(|| {
+                    invalid_request("scheduling requires a managed app-server daemon")
+                })?;
+                if scheduler.token != params.token {
+                    return Err(invalid_request("invalid scheduler handoff"));
+                }
+                let _handoff = scheduler.handoff.lock().await;
+                let response = if let Some(target) = scheduler
+                    .handoff_target(&params.run_id, &params.thread_id, params.preflight)
+                    .await
+                    .map_err(|error| internal_error(error.to_string()))?
+                {
+                    let preflight = params.preflight;
+                    let run_id = params.run_id.clone();
+                    let result = self
+                        .turn_processor
+                        .scheduled_turn_start(request_id.clone(), params, target)
+                        .await;
+                    if !preflight {
+                        let turn_id = result
+                            .as_ref()
+                            .ok()
+                            .and_then(|response| response.turn_id.as_deref());
+                        scheduler
+                            .record_submission(&run_id, turn_id)
+                            .await
+                            .map_err(|error| {
+                                let mut rpc_error = internal_error(format!(
+                                    "Could not record scheduled turn outcome: {error}"
+                                ));
+                                rpc_error.data =
+                                    Some(serde_json::json!({"reason": "scheduleOutcomeUnknown"}));
+                                rpc_error
+                            })?;
+                    }
+                    result?
+                } else {
+                    codex_app_server_protocol::ForkScheduleStartResponse {
+                        turn_id: None,
+                        unavailable: false,
+                        cancelled: true,
+                    }
+                };
+                Ok(Some(response.into()))
             }
             ClientRequest::TurnStart { params, .. } => {
                 self.turn_processor

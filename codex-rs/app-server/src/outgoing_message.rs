@@ -153,6 +153,7 @@ pub(crate) struct OutgoingMessageSender {
     verification_auth: OnceLock<Arc<codex_login::AuthManager>>,
     verification_connections: Mutex<HashSet<ConnectionId>>,
     human_approval_connections: Mutex<HashSet<ConnectionId>>,
+    scheduler_observers: Mutex<HashSet<ConnectionId>>,
     replay_connections: Mutex<HashMap<ConnectionId, Arc<ReplayConnection>>>,
     next_server_request_id: AtomicI64,
     sender: mpsc::Sender<OutgoingEnvelope>,
@@ -332,6 +333,7 @@ impl OutgoingMessageSender {
             verification_auth: OnceLock::new(),
             verification_connections: Mutex::new(HashSet::new()),
             human_approval_connections: Mutex::new(HashSet::new()),
+            scheduler_observers: Mutex::new(HashSet::new()),
             replay_connections: Mutex::new(HashMap::new()),
             next_server_request_id: AtomicI64::new(0),
             process_reply_sender: sender.clone(),
@@ -404,6 +406,10 @@ impl OutgoingMessageSender {
             .insert(connection_id);
     }
 
+    pub(crate) async fn register_scheduler_observer(&self, connection_id: ConnectionId) {
+        self.scheduler_observers.lock().await.insert(connection_id);
+    }
+
     pub(crate) async fn connection_initialized(&self, connection_id: ConnectionId) {
         self.replay_connections.lock().await.insert(
             connection_id,
@@ -424,6 +430,7 @@ impl OutgoingMessageSender {
 
     pub(crate) async fn connection_closed(&self, connection_id: ConnectionId) {
         self.stop_connection_replays(connection_id).await;
+        self.scheduler_observers.lock().await.remove(&connection_id);
         self.human_approval_connections
             .lock()
             .await
@@ -538,6 +545,26 @@ impl OutgoingMessageSender {
         } else {
             connection_ids
         };
+        // A scheduled-turn observer cannot serve client-side dynamic tools.
+        // If it is the only subscriber, close the response channel so Core
+        // receives its ordinary failed-tool result instead of waiting forever.
+        let dynamic_tool_connections;
+        let connection_ids = if matches!(request, ServerRequest::DynamicToolCall { .. })
+            && let Some(connections) = connection_ids
+        {
+            let observers = self.scheduler_observers.lock().await;
+            dynamic_tool_connections = connections
+                .iter()
+                .copied()
+                .filter(|id| !observers.contains(id))
+                .collect::<Vec<_>>();
+            if dynamic_tool_connections.is_empty() {
+                return (outgoing_message_id, rx_approve);
+            }
+            Some(dynamic_tool_connections.as_slice())
+        } else {
+            connection_ids
+        };
         // One app owns this ceremony. Reconnect and other subscribers cannot answer it.
         let verification_owner = if user_verification {
             let eligible = self.verification_connections.lock().await;
@@ -646,6 +673,15 @@ impl OutgoingMessageSender {
             return;
         };
         for request in requests {
+            if matches!(request, ServerRequest::DynamicToolCall { .. })
+                && self
+                    .scheduler_observers
+                    .lock()
+                    .await
+                    .contains(&connection_id)
+            {
+                continue;
+            }
             let Some(_turn) = replay.acquire_turn().await else {
                 return;
             };
