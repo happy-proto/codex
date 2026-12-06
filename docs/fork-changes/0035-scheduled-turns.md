@@ -1,0 +1,18 @@
+# 0035 CLI 定时任务
+
+`codex schedule` 管理计划、立即触发和运行历史。内置 `codex-schedule` 从自然语言使用相同入口，内置 `codex-session` 负责读取和接手普通会话。
+
+常驻 app-server daemon 运行唯一调度循环，使用自己的控制 socket 复用普通会话启动和恢复流程。Fork 专用实验 RPC 位于 `fork/schedule`。计划和运行记录保存于 Unix 用户目录下受沙箱保护的 `.codex-daemon-data`，按 `CODEX_HOME` 隔离，不占用上游持久化对象和迁移编号。运行记录链接普通会话及回合。
+
+支持带偏移的单次触发、固定间隔、指定 IANA 时区的每日或工作日触发。过期处理支持最近一次、跳过和宽限期。相同计划的自动触发避免积压。daemon 重启后重新排队尚处于准备阶段的运行，暂停可能已提交但结果不确定的计划。
+
+新会话默认使用只读沙箱，可选择 managed worktree。执行主机已有的显式 ExecPolicy Allow 规则仍按 Codex 的原有规则生效。绑定会话沿用其设置，通过 Core 的原子空闲提交防止向正在执行的回合注入输入。目标会话缺失或归档时暂停计划。条件结束由成功完成的回合返回结构化结果触发。远程 CLI 必须连接执行主机的 daemon。
+
+## 入口与验证
+
+- `codex-rs/cli/src/schedule_cmd.rs` 提供 CLI。
+- `codex-rs/app-server/src/fork_schedule.rs` 和同名目录实现调度、日历和独立存储。
+- `codex-rs/skills/src/assets/fork-native/codex-schedule/SKILL.md` 提供内置入口。
+- 用 CLI 集成测试验证常驻 daemon 经过重启后触发新会话及 heartbeat。日历单元测试覆盖错过触发与 DST。
+
+同步上游时核对 daemon 生命周期、会话归档读取和原子提交接口。保留 fork RPC 命名空间与独立数据库。
