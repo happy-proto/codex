@@ -192,6 +192,135 @@ impl TurnRequestProcessor {
         .map(|response| Some(response.into()))
     }
 
+    pub(crate) async fn scheduled_turn_start(
+        &self,
+        request_id: ConnectionRequestId,
+        params: codex_app_server_protocol::ForkScheduleStartParams,
+        target: codex_app_server_protocol::ScheduleTarget,
+    ) -> Result<codex_app_server_protocol::ForkScheduleStartResponse, JSONRPCErrorError> {
+        use codex_app_server_protocol::ForkScheduleStartResponse;
+        if params.heartbeat {
+            let thread_id = ThreadId::from_string(&params.thread_id)
+                .map_err(|error| invalid_request(error.to_string()))?;
+            let readable = self
+                .thread_store
+                .read_thread(StoreReadThreadParams {
+                    thread_id,
+                    include_archived: true,
+                    include_history: false,
+                })
+                .await;
+            let available = match readable {
+                Ok(thread) => thread.archived_at.is_none(),
+                Err(codex_thread_store::ThreadStoreError::ThreadNotFound { .. }) => false,
+                Err(codex_thread_store::ThreadStoreError::InvalidRequest { message })
+                    if message == format!("no rollout found for thread id {thread_id}") =>
+                {
+                    match self.thread_manager.get_thread(thread_id).await {
+                        Ok(thread) => !thread.config_snapshot().await.ephemeral,
+                        Err(_) => false,
+                    }
+                }
+                Err(error) => return Err(internal_error(error.to_string())),
+            };
+            if !available {
+                return Ok(ForkScheduleStartResponse {
+                    turn_id: None,
+                    unavailable: true,
+                    cancelled: false,
+                });
+            }
+        }
+        if params.preflight {
+            return Ok(ForkScheduleStartResponse {
+                turn_id: None,
+                unavailable: false,
+                cancelled: false,
+            });
+        }
+        let (thread_id, thread) = self.load_thread(&params.thread_id).await?;
+        if let codex_app_server_protocol::ScheduleTarget::New { cwd, worktree } = target {
+            let snapshot = thread.config_snapshot().await;
+            let policy = codex_app_server_protocol::SandboxPolicy::from(snapshot.sandbox_policy());
+            let scope_matches = match (worktree, policy) {
+                (
+                    false,
+                    codex_app_server_protocol::SandboxPolicy::ReadOnly {
+                        network_access: false,
+                    },
+                ) => true,
+                (
+                    true,
+                    codex_app_server_protocol::SandboxPolicy::WorkspaceWrite {
+                        writable_roots,
+                        network_access: false,
+                        exclude_tmpdir_env_var: true,
+                        exclude_slash_tmp: true,
+                    },
+                ) => writable_roots.iter().all(|root| {
+                    std::path::Path::new(root.as_str()).starts_with(snapshot.cwd().as_path())
+                }),
+                _ => false,
+            };
+            let requested_cwd = AbsolutePathBuf::from_absolute_path(&cwd)
+                .map_err(|error| invalid_request(error.to_string()))?;
+            let environment_matches = matches!(snapshot.environment_selections(), [environment]
+                if environment.environment_id == codex_exec_server::LOCAL_ENVIRONMENT_ID
+                    && environment.cwd.to_abs_path().ok().as_ref() == Some(&requested_cwd)
+                    && environment.workspace_roots.iter().all(|root| {
+                        root.to_abs_path().ok().as_ref() == Some(&requested_cwd)
+                    })
+                    && environment.selected_capability_roots == Default::default()
+            );
+            if !scope_matches
+                || snapshot.cwd() != &requested_cwd
+                || snapshot.approval_policy != codex_protocol::protocol::AskForApproval::Never
+                || !environment_matches
+            {
+                return Err(invalid_request(
+                    "scheduled session no longer has its configured working directory or permissions",
+                ));
+            }
+        }
+        let attached = self
+            .ensure_conversation_listener(
+                thread_id,
+                request_id.connection_id,
+                /*raw_events_enabled*/ false,
+            )
+            .await?;
+        if matches!(attached, EnsureConversationListenerResult::ConnectionClosed) {
+            return Err(invalid_request(
+                "scheduler disconnected before submitting the turn",
+            ));
+        }
+        let response = self
+            .submit_turn(
+                request_id,
+                TurnStartParams {
+                    thread_id: params.thread_id,
+                    input: vec![V2UserInput::Text {
+                        text: params.prompt,
+                        text_elements: Vec::new(),
+                    }],
+                    output_schema: params.output_schema,
+                    turn_trigger: params
+                        .heartbeat
+                        .then(|| "automation_heartbeat_scheduled".to_string()),
+                    ..Default::default()
+                },
+                None,
+                None,
+                /*idle_only*/ true,
+            )
+            .await?;
+        Ok(ForkScheduleStartResponse {
+            turn_id: response.map(|response| response.turn.id),
+            unavailable: false,
+            cancelled: false,
+        })
+    }
+
     pub(crate) async fn thread_guardian_review(
         &self,
         request_id: &ConnectionRequestId,
@@ -622,6 +751,25 @@ impl TurnRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<TurnStartResponse, JSONRPCErrorError> {
+        self.submit_turn(
+            request_id,
+            params,
+            app_server_client_name,
+            app_server_client_version,
+            /*idle_only*/ false,
+        )
+        .await?
+        .ok_or_else(|| internal_error("turn start returned without a turn"))
+    }
+
+    async fn submit_turn(
+        &self,
+        request_id: ConnectionRequestId,
+        params: TurnStartParams,
+        app_server_client_name: Option<String>,
+        app_server_client_version: Option<String>,
+        idle_only: bool,
+    ) -> Result<Option<TurnStartResponse>, JSONRPCErrorError> {
         let (thread_id, thread) =
             self.load_thread(&params.thread_id)
                 .await
@@ -692,15 +840,17 @@ impl TurnRequestProcessor {
         } else {
             None
         };
-        Self::set_app_server_client_info(
-            thread.as_ref(),
-            app_server_client_name,
-            app_server_client_version,
-        )
-        .await
-        .inspect_err(|error| {
-            self.track_error_response(&request_id, error, /*error_type*/ None);
-        })?;
+        if !idle_only {
+            Self::set_app_server_client_info(
+                thread.as_ref(),
+                app_server_client_name,
+                app_server_client_version,
+            )
+            .await
+            .inspect_err(|error| {
+                self.track_error_response(&request_id, error, /*error_type*/ None);
+            })?;
+        }
         let runtime_workspace_roots = params
             .runtime_workspace_roots
             .map(resolve_runtime_workspace_roots);
@@ -770,35 +920,51 @@ impl TurnRequestProcessor {
             )
             .await?;
 
-        let submission = thread
-            .start_or_steer_turn(
-                TurnInputRequest::new(input)
-                    .with_thread_settings(thread_settings)
-                    .on_start(TurnStartOptions {
-                        inferred_workspace_kind,
-                        turn_trigger: params.turn_trigger,
-                        parent_turn_id: params.parent_turn_id,
-                        root_turn_id: params.root_turn_id,
-                        final_output_json_schema: params.output_schema,
-                        service_tier: params.service_tier_for_turn,
-                        prompt_cache_ttl: None,
-                        cyber_access_program: params.cyber_access_program.map(Into::into),
-                        ..Default::default()
-                    })
-                    .with_additional_context(additional_context)
-                    .with_responses_metadata(params.responsesapi_client_metadata)
-                    .with_responses_metadata_patch(params.responsesapi_client_metadata_patch)
-                    .with_trace(self.request_trace_context(&request_id).await),
-            )
-            .await
-            .map_err(|err| {
-                let error = match err.details() {
-                    CodexErrorDetails::InvalidRequest(message) => invalid_request(message.clone()),
-                    _ => internal_error(format!("failed to submit turn input: {err}")),
-                };
-                self.track_error_response(&request_id, &error, /*error_type*/ None);
-                error
-            })?;
+        let request = TurnInputRequest::new(input)
+            .with_thread_settings(thread_settings)
+            .on_start(TurnStartOptions {
+                inferred_workspace_kind,
+                turn_trigger: params.turn_trigger,
+                parent_turn_id: params.parent_turn_id,
+                root_turn_id: params.root_turn_id,
+                final_output_json_schema: params.output_schema,
+                service_tier: params.service_tier_for_turn,
+                prompt_cache_ttl: None,
+                cyber_access_program: params.cyber_access_program.map(Into::into),
+                ..Default::default()
+            })
+            .with_additional_context(additional_context)
+            .with_responses_metadata(params.responsesapi_client_metadata)
+            .with_responses_metadata_patch(params.responsesapi_client_metadata_patch)
+            .with_trace(self.request_trace_context(&request_id).await);
+        let submission = if idle_only {
+            use codex_protocol::turn_input::StartIfIdleSubmission;
+            thread
+                .start_turn_if_idle(request)
+                .await
+                .map(|result| match result {
+                    StartIfIdleSubmission::Started {
+                        turn_id,
+                        root_turn_id,
+                    } => TurnInputSubmission::Started {
+                        turn_id,
+                        root_turn_id,
+                    },
+                    StartIfIdleSubmission::NotSubmitted { reason } => {
+                        TurnInputSubmission::NotSubmitted { reason }
+                    }
+                })
+        } else {
+            thread.start_or_steer_turn(request).await
+        }
+        .map_err(|err| {
+            let error = match err.details() {
+                CodexErrorDetails::InvalidRequest(message) => invalid_request(message.clone()),
+                _ => internal_error(format!("failed to submit turn input: {err}")),
+            };
+            self.track_error_response(&request_id, &error, /*error_type*/ None);
+            error
+        })?;
         let (turn_id, root_turn_id, started) = match submission {
             TurnInputSubmission::Accepted => {
                 return Err(internal_error(
@@ -814,6 +980,14 @@ impl TurnRequestProcessor {
                 root_turn_id,
             } => (turn_id, root_turn_id, false),
             TurnInputSubmission::NotSubmitted { reason } => {
+                if idle_only
+                    && matches!(
+                        reason,
+                        NotSubmittedReason::NotIdle | NotSubmittedReason::PendingTriggerTurn
+                    )
+                {
+                    return Ok(None);
+                }
                 let error = if reason == NotSubmittedReason::ServerDraining {
                     crate::error_code::server_draining_error()
                 } else {
@@ -854,7 +1028,7 @@ impl TurnRequestProcessor {
             duration_ms: None,
         };
 
-        Ok(TurnStartResponse { turn })
+        Ok(Some(TurnStartResponse { turn }))
     }
 
     async fn build_environment_override(
