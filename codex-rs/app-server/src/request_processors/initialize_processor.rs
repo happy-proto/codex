@@ -14,7 +14,12 @@ use crate::message_processor::InitializedConnectionSessionState;
 use crate::transport::ConnectionOrigin;
 use crate::transport::DeliveryPolicy;
 
-const NON_ORIGINATING_CLIENT_NAMES: &[&str] = &["codex_app_server_daemon", "codex-backend"];
+const NON_ORIGINATING_CLIENT_NAMES: &[&str] = &[
+    "codex_app_server_daemon",
+    "codex-backend",
+    "codex-schedule",
+    "codex-scheduler",
+];
 
 #[derive(Clone)]
 pub(crate) struct InitializeRequestProcessor {
@@ -142,6 +147,11 @@ impl InitializeRequestProcessor {
             .is_err()
         {
             return Err(invalid_request("Already initialized"));
+        }
+        if name == "codex-scheduler" {
+            self.outgoing
+                .register_scheduler_observer(connection_id)
+                .await;
         }
         if experimental_api_enabled && capabilities.required_human_approval {
             self.outgoing

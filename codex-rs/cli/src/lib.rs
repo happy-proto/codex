@@ -254,6 +254,7 @@ mod remote_control_cmd;
 #[cfg(target_os = "windows")]
 mod sandbox_setup;
 mod sandbox_uninstall;
+mod schedule_cmd;
 mod state_db_recovery;
 #[cfg(not(windows))]
 mod wsl_paths;
@@ -389,6 +390,9 @@ enum Subcommand {
     /// Manage tasks through an existing app-server connection.
     #[command(subcommand)]
     Task(codex_tui::SessionTaskCommand),
+    /// Manage scheduled Codex sessions and turns on the app-server daemon.
+    #[command(subcommand)]
+    Schedule(schedule_cmd::ScheduleCommand),
 
     /// Archive a saved session by id or session name.
     Archive(SessionArchiveCommand),
@@ -1828,6 +1832,14 @@ async fn dispatch_cli(
             .await?;
             println!("{output}");
         }
+        Some(Subcommand::Schedule(command)) => {
+            if interactive.no_daemon {
+                anyhow::bail!("codex schedule requires a managed app-server daemon");
+            }
+            let endpoint = resolve_remote_endpoint(root_remote, root_remote_auth_token_env)?;
+            let result = schedule_cmd::run(command, endpoint).await?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+        }
         Some(Subcommand::Task(command)) => {
             if interactive.no_daemon {
                 anyhow::bail!("codex task requires a shared app-server");
@@ -2624,6 +2636,7 @@ fn unsupported_subcommand_name_for_strict_config(
         Some(Subcommand::RemoteControl(remote_control)) => Some(remote_control.subcommand_name()),
         Some(Subcommand::Mcp(_)) => Some("mcp"),
         Some(Subcommand::Task(_)) => Some("task"),
+        Some(Subcommand::Schedule(_)) => Some("schedule"),
         Some(Subcommand::Plugin(_)) => Some("plugin"),
         Some(Subcommand::MigrateRollouts(_)) => Some("migrate-rollouts"),
         Some(Subcommand::MigrateNfsDb(_)) => Some("migrate-nfs-db"),

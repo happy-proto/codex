@@ -968,6 +968,15 @@ pub(crate) fn create_seatbelt_command_args_with_profile(
         let directory = codex_uds::shared_daemon_socket_directory()
             .map_err(|error| SeatbeltPreparationError::FileSystem(error.to_string()))?;
         policy_sections.push(daemon::protection_policy(&directory)?);
+        match codex_uds::shared_daemon_data_directory() {
+            Ok(directory) => policy_sections.push(daemon::protection_policy(&directory)?),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                ) => {}
+            Err(error) => return Err(SeatbeltPreparationError::FileSystem(error.to_string())),
+        }
     }
     policy_sections.push("(deny mach-lookup (xpc-service-name-prefix \"\"))".to_string());
     policy_sections.push(deny_read_policy);
