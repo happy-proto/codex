@@ -76,11 +76,9 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
     let main_thread = ThreadId::new();
     let side_thread = ThreadId::new();
     app.primary_thread_id = Some(main_thread);
-    app.active_thread_id = Some(main_thread);
-    app.chat_widget.handle_thread_session(test_thread_session(
-        main_thread,
-        app.config.cwd.to_path_buf(),
-    ));
+    app.bind_thread_view(Some(main_thread));
+    let session = test_thread_session(main_thread, app.config.cwd.to_path_buf());
+    app.chat_widget.handle_thread_session(session);
     app.transcript_cells = vec![plain_line_cell("foreground transcript")];
 
     let (mut projection, sender, mut projection_events, _projection_ops) =

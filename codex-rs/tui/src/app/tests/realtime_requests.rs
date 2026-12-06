@@ -30,18 +30,18 @@ async fn workspace_background_voice_close_keeps_its_last_caption_through_queued_
     let source = ThreadId::new();
     let target = ThreadId::new();
     app.primary_thread_id = Some(source);
-    app.active_thread_id = Some(source);
-    app.chat_widget
-        .handle_thread_session_quiet(test_thread_session(source, app.config.cwd.to_path_buf()));
+    app.bind_thread_view(Some(source));
+    let session = test_thread_session(source, app.config.cwd.to_path_buf());
+    app.chat_widget.handle_thread_session_quiet(session);
     crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, source);
     let bottom = app.chat_widget.prepare_side_composer();
     app.pending_side_composers
         .insert(source, side::PendingSideComposer::new(source, bottom));
     let (replacement, _, _replacement_events, _) = make_chatwidget_manual_with_sender().await;
-    app.active_thread_id = Some(target);
+    app.bind_thread_view(Some(target));
     app.replace_chat_widget(replacement);
-    app.chat_widget
-        .handle_thread_session_quiet(test_thread_session(target, app.config.cwd.to_path_buf()));
+    let session = test_thread_session(target, app.config.cwd.to_path_buf());
+    app.chat_widget.handle_thread_session_quiet(session);
     let pending = app.pending_side_composers.remove(&source).unwrap();
     app.threads.side_companions.insert(
         source,

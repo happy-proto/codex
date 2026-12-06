@@ -29,7 +29,7 @@ async fn draining_turn_submission_requeues_input_until_reconnected() -> Result<(
         for legacy_error in [false, true] {
             let (mut app, _events, mut ops) = make_test_app_with_channels().await;
             let thread_id = ThreadId::new();
-            app.active_thread_id = Some(thread_id);
+            app.bind_thread_view(Some(thread_id));
             app.primary_thread_id = Some(thread_id);
             let thread_session = test_thread_session(thread_id, app.config.cwd.to_path_buf());
             app.chat_widget

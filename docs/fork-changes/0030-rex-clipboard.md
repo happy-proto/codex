@@ -5,7 +5,7 @@
 ## 动机与行为
 
 Rex 等持久会话可在 Codex 启动后接入其他客户端。先写宿主机剪贴板再转发给终端，
-可能同时改写两端的剪贴板。TUI 沿用上游的会话和终端识别。检测到 tmux、SSH、Herdr 或 Rex 时，
+可能同时改写两端的剪贴板。TUI 沿用上游的会话和终端识别。检测到 tmux、SSH、Herdr、hc 或 Rex 时，
 每次复制只发送 OSC 52，跳过宿主机原生剪贴板和 WSL 剪贴板，也不调用 tmux 剪贴板命令。
 其余 VS Code Dev Container 会话沿用上游的终端优先策略，只有超出 OSC 52 大小限制且
 存在共享 Wayland 显示时才使用原生剪贴板，交付仍显示为未确认。其他会话优先尝试
@@ -18,7 +18,7 @@ Rex 等持久会话可在 Codex 启动后接入其他客户端。先写宿主机
 
 ## 入口与验证
 
-- `codex-rs/tui/src/terminal_capabilities.rs` 将 tmux、SSH、Herdr 和 Rex 映射到同一复制策略，并提供上游透传目标检测。
+- `codex-rs/tui/src/terminal_capabilities.rs` 将 tmux、SSH、Herdr、hc 和 Rex 映射到同一复制策略，并提供上游透传目标检测。
 - `codex-rs/tui/src/clipboard_copy.rs` 跳过 OSC 52 直发路径的原生初始化和写入。
 - `codex-rs/tui/src/clipboard_copy/worker.rs` 读取透传目标并安排 OSC 52 写入。
 - `codex-rs/tui/src/clipboard_copy/routing_tests.rs` 验证重复发送、跳过原生及 WSL 写入、空内容、
