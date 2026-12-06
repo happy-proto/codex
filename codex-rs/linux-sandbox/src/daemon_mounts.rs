@@ -49,6 +49,14 @@ impl DaemonMasks {
         previous: Option<&Arc<Self>>,
     ) -> io::Result<Arc<Self>> {
         let directory = codex_uds::prepare_shared_daemon_socket_directory()?;
+        Self::inspect_directory(directory, masked_root, previous)
+    }
+
+    pub(crate) fn inspect_directory(
+        directory: PathBuf,
+        masked_root: Option<&Path>,
+        previous: Option<&Arc<Self>>,
+    ) -> io::Result<Arc<Self>> {
         let directory_file = fs::File::open(&directory)?;
         let inputs = MountInputs::read(&directory_file, directory, masked_root)?;
         if let Some(previous) = previous
