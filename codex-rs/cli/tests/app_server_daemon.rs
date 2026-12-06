@@ -764,3 +764,185 @@ async fn task_worktrees_survive_cli_disconnect_on_shared_daemon() -> Result<()> 
     client.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Result<()> {
+    let daemon = TestDaemon::new()?;
+    let responses = app_test_support::create_mock_responses_server_repeating_assistant(
+        r#"{"summary":"Ready","stop":true}"#,
+    )
+    .await;
+    let project = daemon.home.path().canonicalize()?.join("scheduled-project");
+    std::fs::create_dir(&project)?;
+    for args in [
+        &["init", "--initial-branch=main"][..],
+        &["commit", "--allow-empty", "-m", "scheduled project"][..],
+    ] {
+        let status = Command::new("git")
+            .current_dir(&project)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgSign=false",
+            ])
+            .args(args)
+            .status()?;
+        ensure!(
+            status.success(),
+            "could not prepare scheduled worktree test repository"
+        );
+    }
+    app_test_support::MockResponsesConfig::new(&responses.uri())
+        .with_extra_config(&format!(
+            "[projects.{}]\ntrust_level = \"trusted\"",
+            serde_json::to_string(&project)?
+        ))
+        .write(daemon.home.path())?;
+    daemon.lifecycle("start")?;
+
+    let schedule = |args: &[&str]| -> Result<Value> {
+        let output = daemon
+            .command()
+            .current_dir(daemon.home.path())
+            .arg("schedule")
+            .args(args)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let wait = |schedule_id: String| async move {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
+        loop {
+            let runs = schedule(&["runs", &schedule_id])?;
+            let run = &runs["runs"][0];
+            if matches!(
+                run["status"].as_str(),
+                Some("completed" | "interrupted" | "failed")
+            ) {
+                return Ok::<Value, anyhow::Error>(run.clone());
+            }
+            ensure!(tokio::time::Instant::now() < deadline, "{runs:#}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+
+    let at = (chrono::Utc::now() + chrono::Duration::seconds(8)).to_rfc3339();
+    let first = schedule(&[
+        "add",
+        "--name",
+        "First",
+        "--prompt",
+        "Say Ready",
+        "--at",
+        &at,
+    ])?;
+    let id = first["schedules"][0]["id"]
+        .as_str()
+        .context("schedule id")?;
+    daemon.lifecycle("restart")?;
+    let run = wait(id.to_string()).await?;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    let thread_id = run["threadId"].as_str().context("thread id")?;
+    let turn_id = run["turnId"].as_str().context("turn id")?;
+
+    let uppercase_thread_id = thread_id.to_uppercase();
+    let heartbeat = schedule(&[
+        "add",
+        "--name",
+        "Heartbeat",
+        "--prompt",
+        "Say Ready again",
+        "--every-seconds",
+        "60",
+        "--thread",
+        &uppercase_thread_id,
+    ])?;
+    let id = heartbeat["schedules"][0]["id"]
+        .as_str()
+        .context("heartbeat id")?;
+    schedule(&["run", id])?;
+    let run = wait(id.to_string()).await?;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    assert_eq!(run["threadId"], thread_id);
+    assert_ne!(run["turnId"], turn_id);
+    let stop = schedule(&[
+        "add",
+        "--name",
+        "Stop",
+        "--prompt",
+        "Check whether it is ready",
+        "--every-seconds",
+        "60",
+        "--thread",
+        thread_id,
+        "--stop-when",
+        "It is ready",
+    ])?;
+    let stop_id = stop["schedules"][0]["id"]
+        .as_str()
+        .context("stop plan id")?;
+    schedule(&["run", stop_id])?;
+    let run = wait(stop_id.to_string()).await?;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    let plans = schedule(&["list"])?;
+    assert_eq!(
+        plans["schedules"]
+            .as_array()
+            .context("schedules")?
+            .iter()
+            .find(|plan| plan["id"] == stop_id)
+            .context("stop plan")?["status"],
+        "completed"
+    );
+    let worktree = schedule(&[
+        "add",
+        "--name",
+        "Isolated",
+        "--prompt",
+        "Say Ready",
+        "--cwd",
+        project.to_str().context("worktree source directory")?,
+        "--every-seconds",
+        "60",
+        "--worktree",
+    ])?;
+    let worktree_id = worktree["schedules"][0]["id"]
+        .as_str()
+        .context("worktree plan id")?;
+    schedule(&["run", worktree_id])?;
+    let run = wait(worktree_id.to_string()).await?;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    let checkout = std::path::Path::new(run["workspacePath"].as_str().context("checkout path")?);
+    assert_ne!(checkout, project);
+    assert!(checkout.is_dir(), "{checkout:?}");
+    let archive = daemon
+        .command()
+        .args(["task", "archive", thread_id])
+        .output()?;
+    ensure!(
+        archive.status.success(),
+        "{}",
+        String::from_utf8_lossy(&archive.stderr)
+    );
+    schedule(&["run", id])?;
+    let run = wait(id.to_string()).await?;
+    assert_eq!(run["status"], "failed", "{run:#}");
+    let schedules = schedule(&["list"])?;
+    assert_eq!(
+        schedules["schedules"]
+            .as_array()
+            .context("schedules")?
+            .iter()
+            .find(|plan| plan["id"] == id)
+            .context("heartbeat plan")?["status"],
+        "paused"
+    );
+    Ok(())
+}

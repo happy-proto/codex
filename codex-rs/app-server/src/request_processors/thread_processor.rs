@@ -1206,6 +1206,9 @@ impl ThreadRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<(), JSONRPCErrorError> {
+        if app_server_client_name.as_deref() == Some("codex-scheduler") {
+            return Ok(());
+        }
         thread
             .set_app_server_client_info(app_server_client_name, app_server_client_version)
             .await
@@ -1579,6 +1582,7 @@ impl ThreadRequestProcessor {
         };
 
         if requested_cwd.is_some()
+            && app_server_client_name.as_deref() != Some("codex-scheduler")
             && config.active_project.trust_level.is_none()
             && !config.config_layer_stack.is_projectless()
             && effective_permissions_trust_project
@@ -1761,6 +1765,14 @@ impl ThreadRequestProcessor {
                 });
             }
         };
+        // A scheduled run may need to resume this exact thread to preserve a
+        // worktree binding after a daemon restart before its first turn.
+        if app_server_client_name.as_deref() == Some("codex-scheduler") {
+            thread_store
+                .persist_thread(thread_id, PersistContext::Standard)
+                .await
+                .map_err(|error| thread_store_mutation_error("persist scheduled thread", error))?;
+        }
         let session_telemetry = thread.session_telemetry();
         session_telemetry.record_startup_phase(
             "thread_start_create_thread",

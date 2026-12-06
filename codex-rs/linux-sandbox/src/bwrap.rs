@@ -421,6 +421,42 @@ fn create_bwrap_flags(
     Ok(BwrapArgs { args, ..filesystem })
 }
 
+fn daemon_data_mask_directory() -> std::io::Result<Option<PathBuf>> {
+    use std::io::ErrorKind;
+
+    let directory = match codex_uds::shared_daemon_data_directory() {
+        Ok(directory) => directory,
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    // Reserve the path before starting a sandbox when it is writable. This
+    // also masks data that a managed daemon creates after the sandbox starts.
+    match codex_uds::prepare_shared_daemon_data_directory() {
+        Ok(directory) => Ok(Some(directory)),
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            match std::fs::symlink_metadata(&directory) {
+                Ok(metadata) if metadata.is_dir() => Ok(Some(directory)),
+                // The daemon cannot create the directory on this host either.
+                Err(probe) if probe.kind() == ErrorKind::NotFound => Ok(None),
+                _ => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Build the bubblewrap filesystem mounts for a given filesystem policy.
 ///
 /// The mount order is important:
@@ -444,12 +480,14 @@ fn create_filesystem_args(
     options: BwrapOptions<'_>,
 ) -> Result<BwrapArgs> {
     let daemon_directory = codex_uds::prepare_shared_daemon_socket_directory()?;
-    let daemon_directories = crate::daemon_mounts::daemon_socket_mask_paths(
-        &daemon_directory,
-        options
-            .mask_wslg_distro
-            .then_some(Path::new(WSLG_DISTRO_ROOT)),
-    )?;
+    let masked_root = options.mask_wslg_distro.then_some(Path::new(WSLG_DISTRO_ROOT));
+    let mut daemon_directories =
+        crate::daemon_mounts::daemon_socket_mask_paths(&daemon_directory, masked_root)?;
+    if let Some(directory) = daemon_data_mask_directory()? {
+        daemon_directories.extend(crate::daemon_mounts::daemon_socket_mask_paths(
+            &directory, masked_root,
+        )?);
+    }
     let resolved =
         file_system_sandbox_policy.resolve_for_linux_mounts(cwd, options.implicit_tmpdir_root)?;
     let mut writable_roots = resolved.writable_roots;
