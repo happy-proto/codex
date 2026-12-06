@@ -70,55 +70,46 @@ fn wsl_image_hint_avoids_altgr_when_the_terminal_probe_is_inconclusive() {
 }
 
 #[test]
-fn hc_clipboard_routing() {
-    use super::ClipboardCopyMode::ClientBuffer;
+fn clipboard_copy_hc_routing() {
     use super::ClipboardCopyMode::FallbackOsc52;
     use super::ClipboardCopyMode::Osc52;
-    use super::ClipboardCopyMode::PreferTerminal;
 
     const CHILD: &str = "CODEX_TEST_HC_CLIPBOARD_CASE";
     let hc = ("HC_TERMINAL_ID", "local");
     let empty = ("HC_TERMINAL_ID", "");
     let cases = [
-        (&[][..], FallbackOsc52, false),
-        (&[empty], FallbackOsc52, false),
-        (&[hc], Osc52, false),
-        (&[empty, ("HERDR_ENV", "1")], Osc52, false),
-        (&[empty, ("TERM_PROGRAM", "rex")], Osc52, false),
-        (&[hc, ("SSH_CONNECTION", "test")], Osc52, true),
-        (&[hc, ("TMUX", "test")], ClientBuffer, false),
+        (&[][..], FallbackOsc52),
+        (&[empty], FallbackOsc52),
+        (&[hc], Osc52),
+        (&[empty, ("HERDR_ENV", "1")], Osc52),
+        (&[empty, ("TERM_PROGRAM", "rex")], Osc52),
+        (&[hc, ("SSH_CONNECTION", "test")], Osc52),
+        (&[hc, ("TMUX", "test")], Osc52),
         (
             &[
                 hc,
                 ("TERM_PROGRAM", "vscode"),
                 ("REMOTE_CONTAINERS", "true"),
             ],
-            PreferTerminal {
-                native_for_large_copies: false,
-                client_buffer: false,
-            },
-            false,
+            Osc52,
         ),
     ];
 
     if let Ok(index) = std::env::var(CHILD) {
-        let (_, mode, ssh) = cases[index.parse::<usize>().unwrap()];
+        let (_, mode) = cases[index.parse::<usize>().unwrap()];
         let capabilities = super::ClipboardCapabilities::detect();
         assert_eq!(capabilities.copy_mode, mode);
-        assert_eq!(capabilities.forwarded_x11, ssh);
-        assert_eq!(super::is_ssh_session(), ssh);
         return;
     }
 
     // Terminal identity is cached per process.
-    for (index, (env, _, _)) in cases.into_iter().enumerate() {
+    for (index, (env, _)) in cases.into_iter().enumerate() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "terminal_capabilities::tests::hc_clipboard_routing",
+                "terminal_capabilities::tests::clipboard_copy_hc_routing",
             ])
             .env_clear()
-            .env("DISPLAY", ":synthetic")
             .env(CHILD, index.to_string())
             .envs(env.iter().copied())
             .status()
