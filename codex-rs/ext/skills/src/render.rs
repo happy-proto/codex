@@ -83,6 +83,10 @@ impl SkillCatalogRenderPolicy {
     }
 
     pub(crate) fn description(self, entry: &SkillCatalogEntry) -> &str {
+        // Scheduling needs an intent cue even in the name-only catalog.
+        if entry.prompt_scope() == Some(SkillScope::System) && entry.name == "codex-schedule" {
+            return entry.description.as_str();
+        }
         if self.omit_descriptions {
             return "";
         }
