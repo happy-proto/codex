@@ -1937,10 +1937,16 @@ See the Codex keymap documentation for supported actions and examples."
                 let has_queued_thread_events = app.ready_thread_event().is_some();
                 let can_read_terminal =
                     app.can_read_terminal_after_thread_switch(tui, &app_event_rx);
+                let thread_name_poll_deadline = app.thread_name_poll_deadline();
+                let has_live_generation_speed_target = app.has_live_generation_speed_target();
                 let thread_view = app.thread_views.current_mut();
                 let control = select! {
                     (key, result) = app.agents_overview.cloud_rows.next() => {
                         crate::boxed_future!(app.finish_cloud_row(tui, &mut backends, key, result)).await;
+                        AppRunControl::Continue
+                    }
+                    _ = generation_speed_poll.tick(), if has_live_generation_speed_target => {
+                        app.refresh_live_generation_speed();
                         AppRunControl::Continue
                     }
                     // Leave the previous frame visible and let other app work run between batches.
