@@ -1671,13 +1671,14 @@ See the Codex keymap documentation for supported actions and examples."
                 let has_queued_thread_events = app.has_queued_thread_events();
                 let can_read_terminal =
                     app.can_read_terminal_after_thread_switch(tui, &app_event_rx);
-                let thread_view = app.thread_views.current_mut();
                 let thread_name_poll_deadline = app.thread_name_poll_deadline();
+                let has_live_generation_speed_target = app.has_live_generation_speed_target();
+                let thread_view = app.thread_views.current_mut();
                 let control = select! {
-                _ = generation_speed_poll.tick(), if app.has_live_generation_speed_target() => {
-                    app.refresh_live_generation_speed();
-                    AppRunControl::Continue
-                }
+                    _ = generation_speed_poll.tick(), if has_live_generation_speed_target => {
+                        app.refresh_live_generation_speed();
+                        AppRunControl::Continue
+                    }
                     // Leave the previous frame visible and let other app work run between batches.
                     Some(transition) = std::future::ready(app.pending_input_drain), if app.pending_input_drain.is_some() => {
                         app.finish_thread_input_drain(tui, transition);
