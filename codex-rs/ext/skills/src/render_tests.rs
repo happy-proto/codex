@@ -170,6 +170,44 @@ fn entry_with_path(
 }
 
 #[test]
+fn names_only_catalog_preserves_bundled_schedule_trigger() {
+    let catalog = SkillCatalog {
+        entries: vec![
+            entry("codex-schedule", "Use for reminders and follow-ups.", None)
+                .with_prompt_scope(SkillScope::System),
+            entry("other-skill", "An unrelated description.", None)
+                .with_prompt_scope(SkillScope::System),
+            entry_with_path(
+                "codex-schedule",
+                "A user skill with the same name.",
+                None,
+                "/user/skills/codex-schedule/SKILL.md",
+            )
+            .with_prompt_scope(SkillScope::User),
+        ],
+        ..SkillCatalog::default()
+    };
+    let rendered = render_available_skills(
+        &catalog,
+        SkillCatalogRenderPolicy::CORE_COMPATIBLE
+            .with_omitted_descriptions(/*omit_descriptions*/ true),
+        SkillMetadataBudget::Characters(8_000),
+        /*include_skills_usage_instructions*/ false,
+        /*alias_plan*/ None,
+    )
+    .expect("all three entries fit");
+
+    assert_eq!(
+        rendered.skill_lines,
+        [
+            "- codex-schedule: Use for reminders and follow-ups. (file: /skills/codex-schedule/SKILL.md)",
+            "- other-skill: (file: /skills/other-skill/SKILL.md)",
+            "- codex-schedule: (file: /user/skills/codex-schedule/SKILL.md)",
+        ]
+    );
+}
+
+#[test]
 fn ordering_follows_render_policy() {
     let catalog = SkillCatalog {
         is_partial: false,
