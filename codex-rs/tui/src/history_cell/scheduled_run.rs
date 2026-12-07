@@ -1,8 +1,11 @@
 //! Render the fork scheduler's heartbeat and optional structured result as one history cell.
 
 use super::HistoryCell;
+use crate::style::accent_color;
 use crate::terminal_hyperlinks::HyperlinkLine;
 use crate::terminal_hyperlinks::plain_hyperlink_lines;
+use crate::wrapping::RtOptions;
+use crate::wrapping::word_wrap_lines;
 use chrono::DateTime;
 use chrono::Local;
 use codex_app_server_protocol::TurnStatus;
@@ -10,6 +13,7 @@ use codex_app_server_protocol::UserInput;
 use codex_history::Heartbeat;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
+use ratatui::text::Span;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -19,7 +23,8 @@ const STOP_CONDITION: &str = "\n\nReport the result and whether this schedule's 
 #[derive(Debug)]
 pub(crate) struct ScheduledRunCell {
     id: String,
-    title: String,
+    time: String,
+    name: String,
     input: String,
     instructions: String,
     condition: Option<String>,
@@ -67,17 +72,11 @@ impl ScheduledRunCell {
             .map_or((instructions, None), |(instructions, condition)| {
                 (instructions, Some(condition.to_owned()))
             });
-        let mut title = format!(
-            "{} Scheduled run",
-            timestamp.with_timezone(&Local).format("%H:%M")
-        );
-        if !name.trim().is_empty() {
-            title.push_str(" · ");
-            title.push_str(&name.replace(char::is_control, " "));
-        }
+        let time = timestamp.with_timezone(&Local).format("%H:%M").to_string();
         Some(Self {
             id: format!("schedule:{id}"),
-            title,
+            time,
+            name: name.replace(char::is_control, " "),
             input: text.clone(),
             instructions: instructions.to_owned(),
             condition,
@@ -114,21 +113,35 @@ impl ScheduledRunCell {
 }
 
 impl HistoryCell for ScheduledRunCell {
-    fn display_lines(&self, _width: u16) -> Vec<Line<'static>> {
-        let mut title = self.title.clone();
-        title.push_str(match (self.status.as_ref(), &self.result) {
-            (Some(TurnStatus::Interrupted), _) => " · Interrupted",
-            (Some(TurnStatus::Failed), _) => " · Failed",
-            (_, Some((result, _))) if result.stop => " · Stop condition met",
-            (_, Some(_)) => " · Continuing",
-            _ => "",
-        });
-        let mut lines = vec![Line::from(title).bold()];
-        lines.extend(
+    fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
+        let accent = accent_color();
+        let mut header = vec![
+            "◷ Scheduled run".fg(accent).bold(),
+            format!("  {}", self.time).dim(),
+        ];
+        if !self.name.trim().is_empty() {
+            header.extend([Span::from(" · ").dim(), self.name.clone().bold()]);
+        }
+        let status = match (self.status.as_ref(), &self.result) {
+            (Some(TurnStatus::Interrupted), _) => Some("Interrupted".yellow()),
+            (Some(TurnStatus::Failed), _) => Some("Failed".red()),
+            (_, Some((result, _))) if result.stop => Some("Stop condition met".into()),
+            (_, Some(_)) => Some("Continuing".into()),
+            _ => None,
+        };
+        if let Some(status) = status {
+            header.extend([Span::from(" · ").dim(), status]);
+        }
+        let mut lines = vec![Line::from(header)];
+        let marker = Line::from("│ ".fg(accent).dim());
+        lines.extend(word_wrap_lines(
             self.summary()
                 .lines()
-                .map(|line| Line::from(format!("  {}", line.replace(char::is_control, " ")))),
-        );
+                .map(|line| Line::from(line.replace(char::is_control, " "))),
+            RtOptions::new(usize::from(width.max(3)))
+                .initial_indent(marker.clone())
+                .subsequent_indent(marker),
+        ));
         lines
     }
 
@@ -175,6 +188,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn renders_named_schedule_as_a_distinct_header() {
+        let input = format!(
+            "<heartbeat>\n  <automation_id>01a24fb2-8753-7c31-b87b-18a349b854b6</automation_id>\n  <current_time_iso>2026-12-07T08:51:33Z</current_time_iso>\n  <instructions>\n{NAME_PREFIX}\"你好 2/3\"\n\n只回复你好\n  </instructions>\n</heartbeat>\n"
+        );
+        let run = ScheduledRunCell::from_input(
+            "input",
+            &[UserInput::Text {
+                text: input,
+                text_elements: vec![],
+            }],
+        )
+        .expect("scheduled run");
+
+        let lines = run.display_lines(80);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].spans[1], format!("  {}", run.time).dim());
+        assert_eq!(lines[0].spans[3], "你好 2/3".bold());
+        assert_eq!(run.transcript_lines(80)[2].to_string(), "只回复你好");
+    }
+
+    #[test]
     fn renders_legacy_schedule_without_protocol_text_until_requested() {
         let input = format!(
             "<heartbeat>\n  <automation_id>01a24fb2-8753-7c31-b87b-18a349b854b6</automation_id>\n  <current_time_iso>2026-12-07T08:51:33Z</current_time_iso>\n  <instructions>\nCheck production.{STOP_CONDITION}Deadline reached.\n  </instructions>\n</heartbeat>\n"
@@ -191,12 +225,15 @@ mod tests {
         assert!(!run.set_result("Ordinary prose"));
         assert!(run.set_result(r#"{"summary":"Waiting for rollout.","stop":false}"#));
         let compact = run.display_lines(80);
-        assert!(
-            compact[0]
-                .to_string()
-                .ends_with("Scheduled run · Continuing")
+        assert_eq!(
+            compact[0].spans[0],
+            "◷ Scheduled run".fg(accent_color()).bold()
         );
-        assert_eq!(compact[1].to_string(), "  Waiting for rollout.");
+        assert!(compact[0].to_string().ends_with(" · Continuing"));
+        assert_eq!(compact[1].to_string(), "│ Waiting for rollout.");
+        let wrapped = run.display_lines(15);
+        assert_eq!(wrapped[1].to_string(), "│ Waiting for");
+        assert_eq!(wrapped[2].to_string(), "│ rollout.");
         assert!(
             run.transcript_lines(80)
                 .iter()
@@ -209,5 +246,7 @@ mod tests {
                 .to_string()
                 .ends_with("Stop condition met")
         );
+        run.set_turn_status(TurnStatus::Failed);
+        assert_eq!(run.display_lines(80)[0].spans.last(), Some(&"Failed".red()));
     }
 }
