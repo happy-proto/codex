@@ -199,7 +199,11 @@ impl ChatWidget {
                 self.restore_realtime_transcripts_before_turn(&notification.turn_id);
                 if !self
                     .transcript
-                    .has_replayed_cloud_text(&notification.turn_id, &notification.item_id)
+                    .scheduled_runs
+                    .contains_key(&notification.turn_id)
+                    && !self
+                        .transcript
+                        .has_replayed_cloud_text(&notification.turn_id, &notification.item_id)
                     && !self.is_realtime_delegated_reasoning_turn(&notification.turn_id)
                     && (from_replay
                         || !self.is_realtime_delegated_agent_item(
@@ -567,14 +571,25 @@ impl ChatWidget {
                 }
                 self.last_non_retry_error = None;
                 self.flush_generated_images(&notification.turn.id);
+                let mut response = last_agent_message.map(|(_, text)| text.to_owned());
+                if let Some(run) = self.transcript.scheduled_runs.remove(&notification.turn.id) {
+                    if let Some((summary, raw)) = run.result_text() {
+                        self.transcript.response_order += 1;
+                        self.transcript
+                            .record_agent_markdown(summary.to_owned(), raw.to_owned());
+                        response = Some(summary.to_owned());
+                    }
+                    self.add_to_history(run);
+                }
                 let completion = self.completion_cell(&notification.turn, replay_kind);
-                self.on_task_complete(
-                    last_agent_message.map(|(_, text)| text.to_owned()),
-                    completion,
-                    replay_kind.is_some(),
-                );
+                self.on_task_complete(response, completion, replay_kind.is_some());
             }
             TurnStatus::Interrupted => {
+                if let Some(mut run) = self.transcript.scheduled_runs.remove(&notification.turn.id)
+                {
+                    run.set_turn_status(TurnStatus::Interrupted);
+                    self.add_to_history(run);
+                }
                 if replay_kind.is_none() {
                     question_drafts = self.take_question_drafts();
                 }
@@ -591,6 +606,11 @@ impl ChatWidget {
                 self.on_interrupted_server_turn(reason, &notification.turn.id);
             }
             TurnStatus::Failed => {
+                if let Some(mut run) = self.transcript.scheduled_runs.remove(&notification.turn.id)
+                {
+                    run.set_turn_status(TurnStatus::Failed);
+                    self.add_to_history(run);
+                }
                 if replay_kind.is_none() {
                     question_drafts = self.take_question_drafts();
                 }
