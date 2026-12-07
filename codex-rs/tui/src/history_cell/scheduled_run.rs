@@ -116,7 +116,7 @@ impl ScheduledRunCell {
 impl HistoryCell for ScheduledRunCell {
     fn display_lines(&self, _width: u16) -> Vec<Line<'static>> {
         let mut title = self.title.clone();
-        title.push_str(match (self.status, &self.result) {
+        title.push_str(match (self.status.as_ref(), &self.result) {
             (Some(TurnStatus::Interrupted), _) => " · Interrupted",
             (Some(TurnStatus::Failed), _) => " · Failed",
             (_, Some((result, _))) if result.stop => " · Stop condition met",
