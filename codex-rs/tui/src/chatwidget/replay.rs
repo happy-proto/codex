@@ -759,6 +759,16 @@ impl ChatWidget {
                     self.request_redraw();
                 }
                 self.transcript.cloud_prompt_id = Some(client_id.clone().unwrap_or(id));
+                if client_id.is_none()
+                    && let Some(run) = history_cell::ScheduledRunCell::from_input(&id, &content)
+                {
+                    if run.expects_result() {
+                        self.transcript.scheduled_runs.insert(turn_id, run);
+                    } else {
+                        self.add_to_history(run);
+                    }
+                    return;
+                }
                 self.on_committed_user_message(
                     &content,
                     client_id.as_deref(),
