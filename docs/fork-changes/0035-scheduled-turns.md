@@ -2,6 +2,8 @@
 
 `codex schedule` 管理计划、立即触发和运行历史。内置 `codex-schedule` 从自然语言使用相同入口，内置 `codex-session` 负责读取和接手普通会话。
 
+开发者技能目录默认省略描述时，仍为内置 `codex-schedule` 保留触发说明。说明覆盖稍后执行、提醒、重复检查和定时续接会话，并区分当前回合内等待已经启动的操作。目录原有的可见性和元数据预算仍生效。
+
 常驻 app-server daemon 运行唯一调度循环，使用自己的控制 socket 复用普通会话启动和恢复流程。Fork 专用实验 RPC 位于 `fork/schedule`。计划和运行记录保存于 Unix 用户目录下受沙箱保护的 `.codex-daemon-data`，按 `CODEX_HOME` 隔离，不占用上游持久化对象和迁移编号。运行记录链接普通会话及回合。
 
 支持带偏移的单次触发、固定间隔、指定 IANA 时区的每日或工作日触发。过期处理支持最近一次、跳过和宽限期。相同计划的自动触发避免积压。daemon 重启后重新排队尚处于准备阶段的运行，暂停可能已提交但结果不确定的计划。
@@ -15,6 +17,7 @@
 - `codex-rs/cli/src/schedule_cmd.rs` 提供 CLI。
 - `codex-rs/app-server/src/fork_schedule.rs` 和同名目录实现调度、日历和独立存储。
 - `codex-rs/skills/src/assets/fork-native/codex-schedule/SKILL.md` 提供内置入口。
+- `codex-rs/ext/skills/src/render.rs` 保留内置调度入口的触发说明。目录渲染测试覆盖默认省略描述时的表现。
 - `codex-rs/tui/src/history_cell/scheduled_run.rs` 定义运行记录，显示测试覆盖旧记录、继续和停止。
 - 用 CLI 集成测试验证常驻 daemon 经过重启后触发新会话及 heartbeat。日历单元测试覆盖错过触发与 DST。
 
