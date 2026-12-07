@@ -9,8 +9,11 @@ description: 维护 happy-proto/codex 个人 fork。用于同步或分析上游 
 
 维护 fork 默认同步最新已发布的上游 alpha，用户指定版本或要求保留基线时遵循其范围。
 只读分析、单独修改本 skill 或补写已有 Release notes 时保留当前基线。
-用户要求同步上游时，默认包含提交、推送及跟进到实际发布并验证；
-本地或发布范围限制优先，安装单独授权。
+**同步上游默认以 GitHub Release 实际发布并通过验收为完成条件。**
+提交并推送同步结果后，持续跟进 CI 和发布，核对 Release 的源码 SHA、平台产物与发布清单，
+并更新、回读中文 Release notes。已在最新基线且无新提交时，验收对应的现有 Release。
+详细步骤见[跟进到发布](references/upstream-sync.md#跟进到发布)。
+用户明确限制本地或发布范围时遵循其要求；安装单独授权。
 
 **每次同步都验证内置 `codex-session` 与 `codex task` 至少覆盖候选上游 TUI MCP 的全部能力。**
 默认关闭 TUI MCP 时仍须达到等价或超集。缺口的处理及交付门槛见
