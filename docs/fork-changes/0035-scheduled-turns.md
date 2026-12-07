@@ -8,11 +8,14 @@
 
 新会话默认使用只读沙箱，可选择 managed worktree。执行主机已有的显式 ExecPolicy Allow 规则仍按 Codex 的原有规则生效。绑定会话沿用其设置，通过 Core 的原子空闲提交防止向正在执行的回合注入输入。目标会话缺失或归档时暂停计划。条件结束由成功完成的回合返回结构化结果触发。远程 CLI 必须连接执行主机的 daemon。
 
+绑定会话的运行在 TUI 以可展开的记录显示。记录标题使用本地时间和计划名称，旧记录缺少名称时显示通用标题。带停止条件的运行将结构化结果显示为摘要与状态。展开后可读本轮指令和停止条件，原始 transcript 仍提供协议文本。
+
 ## 入口与验证
 
 - `codex-rs/cli/src/schedule_cmd.rs` 提供 CLI。
 - `codex-rs/app-server/src/fork_schedule.rs` 和同名目录实现调度、日历和独立存储。
 - `codex-rs/skills/src/assets/fork-native/codex-schedule/SKILL.md` 提供内置入口。
+- `codex-rs/tui/src/history_cell/scheduled_run.rs` 定义运行记录，显示测试覆盖旧记录、继续和停止。
 - 用 CLI 集成测试验证常驻 daemon 经过重启后触发新会话及 heartbeat。日历单元测试覆盖错过触发与 DST。
 
 同步上游时核对 daemon 生命周期、会话归档读取和原子提交接口。保留 fork RPC 命名空间与独立数据库。
