@@ -594,6 +594,13 @@ impl ChatWidget {
                 AgentMessageContent::Text { text } => message.push_str(text),
             }
         }
+        if matches!(item.phase, Some(MessagePhase::FinalAnswer) | None)
+            && let Some(run) = self.transcript.scheduled_runs.get_mut(turn_id)
+            && run.set_result(&message)
+        {
+            self.transcript.last_completed_agent_message = Some(key);
+            return;
+        }
         let parsed = parse_assistant_markdown(&message, self.config.cwd.as_path());
         let questions = item.questions.as_deref().unwrap_or_default();
         let cloud = self.transcript.replayed_cloud_text.is_some();
@@ -684,7 +691,11 @@ impl ChatWidget {
             self.flush_answer_stream_with_separator();
         }
         let recovered_partial = completing && self.transcript.recovered_cloud_partials.remove(&key);
-        if (from_replay || !questions.is_empty() || correcting || unrelated_activity)
+        if (from_replay
+            || self.transcript.scheduled_runs.contains_key(turn_id)
+            || !questions.is_empty()
+            || correcting
+            || unrelated_activity)
             && (correcting || !owns_stream || self.stream_controller.is_none())
             && (!parsed.visible_markdown.is_empty() || correcting)
         {
