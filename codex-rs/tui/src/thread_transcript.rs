@@ -176,7 +176,36 @@ pub(crate) fn thread_items_to_transcript_cells(
     });
     let mut cells: TranscriptCells = Vec::new();
     let mut pending = None;
+    let mut scheduled_run = None::<crate::history_cell::ScheduledRunCell>;
     for item in items {
+        if let ThreadItemPayload::UserMessage {
+            id,
+            client_id: None,
+            content,
+        } = &item
+            && let Some(run) = crate::history_cell::ScheduledRunCell::from_input(id, content)
+        {
+            PendingActivity::flush(&mut pending, &mut cells);
+            if let Some(previous) = scheduled_run.take() {
+                cells.push(Arc::new(previous));
+            }
+            if run.expects_result() {
+                scheduled_run = Some(run);
+            } else {
+                cells.push(Arc::new(run));
+            }
+            continue;
+        }
+        if let ThreadItemPayload::AgentMessage { text, phase, .. } = &item
+            && *phase != Some(codex_protocol::models::MessagePhase::Commentary)
+            && let Some(run) = &mut scheduled_run
+            && run.set_result(text)
+            && let Some(run) = scheduled_run.take()
+        {
+            PendingActivity::flush(&mut pending, &mut cells);
+            cells.push(Arc::new(run));
+            continue;
+        }
         if matches!(item, ThreadItemPayload::Reasoning { .. })
             && let Some(group) = &mut pending
         {
@@ -258,6 +287,9 @@ pub(crate) fn thread_items_to_transcript_cells(
         }
     }
     PendingActivity::flush(&mut pending, &mut cells);
+    if let Some(run) = scheduled_run {
+        cells.push(Arc::new(run));
+    }
     cells
 }
 
