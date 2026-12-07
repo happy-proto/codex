@@ -83,12 +83,7 @@ impl PassivePane<'_> {
     }
 
     fn splice_older_cells(&mut self, range: Range<usize>, cells: TranscriptCells) {
-        match self {
-            Self::Resident(thread) => {
-                thread.transcript_cells.splice(range, cells);
-            }
-            Self::Captured(pane) => pane.splice_older_cells(range, cells),
-        }
+        self.transcript().1.splice(range, cells);
     }
 
     /// Returns whether the page exhausted the history needed by an inline backtrack overlay.
