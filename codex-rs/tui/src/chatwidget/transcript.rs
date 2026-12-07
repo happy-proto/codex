@@ -31,6 +31,8 @@ type ReplayedCloudItems = std::collections::HashMap<String, (Option<String>, i64
 #[derive(Default)]
 pub(super) struct TranscriptState {
     pub(super) active_cell: Option<Box<dyn HistoryCell>>,
+    pub(super) scheduled_runs:
+        std::collections::HashMap<String, crate::history_cell::ScheduledRunCell>,
     /// Background command rows awaiting an exit, even after turn cleanup or /stop.
     pub(super) pending_command_rows: std::collections::HashSet<String>,
     pub(super) missing_command_result: bool,
