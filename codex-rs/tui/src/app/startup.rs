@@ -2014,6 +2014,8 @@ See the Codex keymap documentation for supported actions and examples."
                 let can_read_terminal =
                     app.can_read_terminal_after_thread_switch(tui, &app_event_rx);
                 let current_root = app.task_root;
+                let thread_name_poll_deadline = app.thread_name_poll_deadline();
+                let has_live_generation_speed_target = app.has_live_generation_speed_target();
                 let thread_view = app.thread_views.current_mut();
                 let control = wait::select! {
                     () = blank_release(&mut app.threads.overview, current_root) => {
@@ -2044,6 +2046,10 @@ See the Codex keymap documentation for supported actions and examples."
                         AppRunControl::Continue
                     }
 
+                    _ = generation_speed_poll.tick(), if has_live_generation_speed_target => {
+                        app.refresh_live_generation_speed();
+                        AppRunControl::Continue
+                    }
                     // Leave the previous frame visible and let other app work run between batches.
                     Some(transition) = drain(app.pending_input_drain) => {
                         app.finish_thread_input_drain(tui, transition);
