@@ -622,8 +622,9 @@ impl Scheduler {
         });
         if heartbeat {
             let timestamp = calendar::timestamp(Utc::now().timestamp());
+            let name = serde_json::to_string(&definition.name)?;
             prompt = format!(
-                "<heartbeat>\n  <automation_id>{}</automation_id>\n  <current_time_iso>{timestamp}</current_time_iso>\n  <instructions>\n{prompt}\n  </instructions>\n</heartbeat>\n",
+                "<heartbeat>\n  <automation_id>{}</automation_id>\n  <current_time_iso>{timestamp}</current_time_iso>\n  <instructions>\nScheduled task name: {name}\n\n{prompt}\n  </instructions>\n</heartbeat>\n",
                 run.schedule_id,
             );
         }
