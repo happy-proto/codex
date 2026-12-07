@@ -83,6 +83,11 @@ impl<'a> Heartbeat<'a> {
         {
             return None;
         }
+        Self::parse_envelope(text)
+    }
+
+    /// Parses the scheduler envelope for display without the retained-context size limit.
+    pub fn parse_envelope(text: &'a str) -> Option<Self> {
         // The scheduler terminates the envelope with a newline; preserve body whitespace.
         let text = text.strip_suffix('\n').unwrap_or(text);
         let text = text.strip_prefix("<heartbeat>\n  <automation_id>")?;
