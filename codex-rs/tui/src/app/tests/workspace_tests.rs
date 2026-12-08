@@ -32,8 +32,8 @@ async fn pair() -> Result<(Box<App>, tui::Tui, ThreadId, ThreadId)> {
     let mut companion = SideCompanion::capture(app.thread_views.current_mut());
     companion.cells.push(plain_line_cell("Side answer"));
     app.threads.side_companions.insert(side, companion);
-    app.chat_widget
-        .handle_thread_session(test_thread_session(main, app.config.cwd.to_path_buf()));
+    let session = test_thread_session(main, app.config.cwd.to_path_buf());
+    app.chat_widget.handle_thread_session(session);
     app.bind_thread_view(Some(main));
     app.chat_widget.insert_str("main draft\nsecond main line");
     app.transcript_cells = vec![Arc::new(crate::history_cell::AgentMarkdownCell::new(
