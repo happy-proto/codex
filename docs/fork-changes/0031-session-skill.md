@@ -30,7 +30,7 @@ app-server RPC 执行，TUI 可以独立退出或重新连接。
 - [内置 skill](../../codex-rs/skills/src/assets/fork-native/codex-session/SKILL.md)
 - [CLI 操作实现](../../codex-rs/tui/src/session_task_commands.rs)
 - [旧 transport 开关](../../codex-rs/tui/src/app/startup.rs)
-- [上游同步检查](../../.agents/skills/codex-fork-maintenance/references/upstream-sync.md#内置会话管理-skill-的发布门槛)
+- [上游同步检查](../../.agents/skills/codex-upstream-sync/references/upstream-sync.md#内置会话管理-skill-的发布门槛)
 
 验收在隔离 daemon 中创建两个已持久化的会话，退出所有 TUI 后用
 `codex task send` 发送并读取目标回合，检查回合内容及来源，并核对
