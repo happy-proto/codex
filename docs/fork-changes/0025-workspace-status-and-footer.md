@@ -51,14 +51,16 @@ side 使用临时会话的独立数值指标通道，保留不创建对话历史
 - `tui/src/app/side_pane.rs`：保留上游多会话侧栏和标签布局，在对话分栏内预留共享底栏，未聚焦侧绘制。
 - `tui/src/app/owned_transcript.rs`：聚焦侧布局及共享底栏绘制。
 - `tui/src/app/thread_events.rs`、`thread_routing.rs`：线程状态、计时和后台更新。
-- `tui/src/app/side_projection.rs`、`app_event_sender.rs`：后台展示投影、历史事件路由与隔离。
+- `tui/src/app/side_capture.rs`、`side_projection.rs` 和 `app_event_sender.rs`：停放视图的交接、后台展示投影与事件隔离。
 - `tui/src/bottom_pane/workspace_status.rs`：紧凑任务状态展示。
 - `tui/src/history_cell/separators.rs`：普通回合与分栏共用的完成元数据及样式。
 - `tui/src/status_indicator_widget.rs`：单行渲染复用原状态动画及提示。
 - `tui/src/app/generation_speed.rs`：两侧实时速度轮询及回调归属校验。
 - `tui/src/bottom_pane/chat_composer/`：测量、光标及底栏共用布局。
 
-保留上游单个可交互 ChatWidget 的结构；停放的 widget 只展示原订阅收到的通知，
+沿用上游按编辑器归属路由回调的机制。通过原视图的 FIFO 交接屏障后，
+将其正文、草稿与 widget 交给对应分栏，并为投影分配独立身份。
+停放的 widget 只展示原订阅收到的通知，
 其输入队列禁止自动提交，sender 只允许按线程及投影编号路由的历史写入、合并和流式 tick。
 旧投影的延迟事件不能写入重新创建的 pane，不建立第二条订阅或重复发送线程操作。
 语音仍只有原 background voice owner 接收实时通知，展示时借用它的当前状态，结束后转存为普通投影。
