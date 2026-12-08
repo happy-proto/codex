@@ -1,5 +1,6 @@
 use crate::dynamic_tools::prepare_delegated_prompt;
 use crate::dynamic_tools::resume_delegation_target;
+use crate::dynamic_tools::same_thread_id;
 use crate::legacy_core::config::ConfigBuilder;
 use crate::managed_worktree_tools::ManagedWorktreeTools;
 use codex_app_server_client::AppServerRequestHandle;
@@ -369,7 +370,7 @@ impl TaskClient<'_> {
                 model,
             } => {
                 let source = current_thread()?;
-                if source == thread_id {
+                if same_thread_id(&source, &thread_id) {
                     return Err(eyre!("send requires a different target session"));
                 }
                 if model.as_deref().is_some_and(str::is_empty) {
@@ -515,11 +516,9 @@ impl TaskClient<'_> {
                 Ok(result)
             }
             Fork { thread_id } => {
-                let id = thread_id.map_or_else(current_thread, Ok)?;
-                let result = self
-                    .rpc("thread/fork", json!({"threadId": id, "excludeTurns": true}))
-                    .await?;
-                Ok(json!({"threadId": result["thread"]["id"]}))
+                let thread_id = thread_id.map_or_else(current_thread, Ok)?;
+                self.task_snapshot("fork_thread", json!({"threadId": thread_id}))
+                    .await
             }
             Rename {
                 thread_id,
@@ -543,18 +542,19 @@ impl TaskClient<'_> {
                 Ok(json!({"threadId": id, "title": title.trim(), "updated": true}))
             }
             Archive { thread_id } => {
-                if std::env::var("CODEX_THREAD_ID").as_deref() == Ok(thread_id.as_str()) {
-                    return Err(eyre!("cannot archive the calling session"));
-                }
-                self.rpc("thread/archive", json!({"threadId": thread_id}))
-                    .await?;
-                Ok(json!({"threadId": thread_id, "archived": true}))
+                self.task_snapshot(
+                    "set_thread_archived",
+                    json!({"threadId": thread_id, "archived": true}),
+                )
+                .await
             }
             Unarchive { thread_id } => {
                 let thread_id = thread_id.map_or_else(current_thread, Ok)?;
-                self.rpc("thread/unarchive", json!({"threadId": thread_id}))
-                    .await?;
-                Ok(json!({"threadId": thread_id, "archived": false}))
+                self.task_snapshot(
+                    "set_thread_archived",
+                    json!({"threadId": thread_id, "archived": false}),
+                )
+                .await
             }
             Wait {
                 thread_ids,
