@@ -117,7 +117,14 @@ impl SideCompanion {
         view: &mut ThreadView,
         route: crate::app_event_sender::SideProjectionRoute,
     ) -> Self {
+        if let Some(cell) = view.chat_widget.take_parked_tool_activity() {
+            view.insert_history_cell(&mut super::view_history::HistoryOutput::default(), cell);
+        }
         let mut pane = Self::empty(view.chat_widget.session_cwd().to_path_buf());
+        pane.display.rendered_completion_turn_ids =
+            view.chat_widget.rendered_completion_turn_ids().clone();
+        view.transcript_view
+            .sync_history_tail(&view.transcript_cells);
         view.chat_widget.park_side_projection(route);
         pane.route = Some(route);
         pane.commit_ticks = view.chat_widget.has_side_stream();
