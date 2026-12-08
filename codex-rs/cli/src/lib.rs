@@ -1226,8 +1226,15 @@ fn stage_str(stage: Stage) -> &'static str {
 
 pub fn run() -> anyhow::Result<()> {
     completion::complete();
+    // arg0_dispatch strips the credential before any helpers or threads start.
+    #[cfg(unix)]
+    let resume_token = std::env::var(codex_arg0::TERMINAL_RESUME_TOKEN_ENV).ok();
     let remote_control_disabled = codex_app_server::take_remote_control_disabled_env();
     arg0_dispatch_or_else(move |arg0_paths: Arg0DispatchPaths| async move {
+        #[cfg(unix)]
+        if let Some(token) = resume_token {
+            codex_tui::set_program_resume_token(token);
+        }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if std::env::args_os().nth(1).as_deref()
             == Some(std::ffi::OsStr::new("--codex-run-as-sandbox-launcher"))
@@ -1440,7 +1447,11 @@ async fn dispatch_cli(
                 root_config_overrides.clone(),
             );
             // Keep the exec future out of the shared dispatcher's stack frame.
-            Box::pin(codex_exec::run_main(exec_cli, arg0_paths.clone())).await?;
+            if let Err(err) = Box::pin(codex_exec::run_main(exec_cli, arg0_paths.clone())).await {
+                // Dropping the runtime can wait forever for a timed-out filesystem read.
+                let _ = writeln!(std::io::stderr(), "Error: {err:?}");
+                std::process::exit(1);
+            }
         }
         Some(Subcommand::Review(ReviewCommand {
             strict_config,
