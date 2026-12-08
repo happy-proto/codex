@@ -757,6 +757,21 @@ async fn task_worktrees_survive_cli_disconnect_on_shared_daemon() -> Result<()> 
     )?;
     assert_eq!(delegated["threadId"], child_id);
     assert!(delegated["turn"]["id"].is_string());
+    let forked = task(source_id, &["fork", child_id])?;
+    assert_eq!(forked["sourceThreadId"], child_id);
+    assert_ne!(forked["threadId"], child_id);
+    assert_eq!(forked["environment"]["type"], "same-directory");
+    let self_archive = daemon
+        .command()
+        .env("CODEX_THREAD_ID", source_id)
+        .arg("task")
+        .arg("archive")
+        .arg(source_id.to_uppercase())
+        .output()?;
+    assert!(!self_archive.status.success());
+    assert!(
+        String::from_utf8_lossy(&self_archive.stderr).contains("cannot archive the calling task")
+    );
     assert_eq!(
         std::fs::read_to_string(repo.join("tracked.txt"))?,
         "source edit"
