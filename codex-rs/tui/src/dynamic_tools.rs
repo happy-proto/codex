@@ -640,7 +640,9 @@ pub(crate) async fn execute_inner(
                 /*task_tools_available*/ false,
             )
             .await?;
-            let before_turn_id = if same_thread_id(&thread_id, &params.thread_id) {
+            let before_turn_id = if !params.turn_id.is_empty()
+                && same_thread_id(&thread_id, &params.thread_id)
+            {
                 Some(params.turn_id)
             } else if matches!(thread.status, ThreadStatus::Active { .. }) {
                 let page: Result<TurnsPage, TypedRequestError> = handle
@@ -1178,7 +1180,7 @@ pub(crate) fn parse_delegated_tool_output(
     parse_delegated_prompt(output.to_text().as_deref()?)
 }
 
-fn same_thread_id(first: &str, second: &str) -> bool {
+pub(crate) fn same_thread_id(first: &str, second: &str) -> bool {
     ThreadId::from_string(first)
         .ok()
         .zip(ThreadId::from_string(second).ok())
