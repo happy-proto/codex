@@ -226,7 +226,8 @@ pub(crate) async fn handle_response_stream_error(
         let long_first_websocket_wait = retry_count == 1
             && sess.services.model_client.responses_websocket_enabled()
             && should_report_first_websocket_retry(&err, delay);
-        if long_first_websocket_wait && matches!(err.details(), CodexErrorDetails::ServerOverloaded) {
+        if long_first_websocket_wait && matches!(err.details(), CodexErrorDetails::ServerOverloaded)
+        {
             sess.send_event(
                 turn_context,
                 EventMsg::StreamError(StreamErrorEvent {
