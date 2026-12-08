@@ -583,7 +583,7 @@ impl SidePaneLayout {
         frames: &FrameRequester,
         watch_only: bool,
     ) -> Option<std::sync::Arc<dyn crate::history_cell::HistoryCell>> {
-        if watch_only || companion.bottom.is_none() {
+        if companion.bottom.is_none() {
             self.paint_companion_without_composer(companion, frame, settings, frames, watch_only);
             return companion
                 .answer
@@ -608,7 +608,8 @@ impl SidePaneLayout {
             );
         }
         let has_disclosure = companion.view.has_completion_disclosure(&companion.cells);
-        let hide_completion = bottom.set_workspace_completion(completion, has_disclosure);
+        let hide_completion =
+            bottom.set_workspace_completion(completion, has_disclosure) && !watch_only;
         companion
             .view
             .set_workspace_completion(&companion.cells, hide_completion);
