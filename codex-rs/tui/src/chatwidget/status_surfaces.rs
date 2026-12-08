@@ -113,6 +113,7 @@ impl ChatWidget {
 
     pub(super) fn owns_terminal_surfaces(&self) -> bool {
         !self.app_event_tx.voice_only.load(Ordering::Relaxed)
+            && self.app_event_tx.side_projection.get().is_none()
     }
 
     pub(crate) fn displays_thread_name(&self) -> bool {

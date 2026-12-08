@@ -82,7 +82,14 @@ impl App {
             std::mem::swap(&mut self.chat_widget, &mut owner);
             self.retain_realtime_replay_state_before_replace();
             std::mem::swap(&mut self.chat_widget, &mut owner);
-            self.thread_views.keep_pending_voice_capture(owner);
+            if let Some(route) = owner.side_projection_route()
+                && let Some(companion) = self.threads.side_companions.get_mut(&route.thread_id)
+                && companion.route == Some(route)
+            {
+                companion.projection = Some(Box::new(owner.into_widget()));
+            } else {
+                self.thread_views.keep_pending_voice_capture(owner);
+            }
         }
     }
 
