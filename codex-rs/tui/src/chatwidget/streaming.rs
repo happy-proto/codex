@@ -7,6 +7,7 @@ use super::*;
 #[cfg(test)]
 use crate::app_event::CapturedSideDisplay;
 use crate::app_event::CapturedSideStream;
+#[cfg(test)]
 use crate::app_event::CapturedSideWork;
 use crate::app_event::ConsolidationScrollbackReflow;
 use crate::markdown_render::ListSpacing;
@@ -369,6 +370,7 @@ impl ChatWidget {
     }
 
     /// Capture at handoff, while links and visualization directives still have the outgoing cwd.
+    #[cfg(test)]
     pub(crate) fn take_side_display(
         &mut self,
         width: u16,
