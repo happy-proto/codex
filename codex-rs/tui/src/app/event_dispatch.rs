@@ -1175,7 +1175,9 @@ impl App {
                 }
                 self.begin_thread_switch_history_replay_buffer();
             }
-            AppEvent::ParkSideCompanion { pair, owner } => self.finish_side_capture(pair, owner),
+            AppEvent::ParkSideCompanion { pair, owner } => {
+                self.finish_side_capture(pair, owner).await;
+            }
             AppEvent::SideProjectionEvent { route, event } => {
                 self.handle_side_projection_event(route, *event);
             }
