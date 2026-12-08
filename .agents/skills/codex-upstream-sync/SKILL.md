@@ -1,6 +1,6 @@
 ---
 name: codex-upstream-sync
-description: 将 happy-proto/codex 同步到已发布的上游 alpha，验证并提交推送同步结果，跟进 Actions 和 GitHub Release，更新中文发布说明。也用于只读评估候选 alpha 或补写指定版本的发布说明。
+description: 当用户要为 happy-proto/codex 评估或同步上游 alpha、跟进同步后的发布，或补写指定版本的中文发布说明时使用。
 ---
 
 # 同步 Codex 上游
