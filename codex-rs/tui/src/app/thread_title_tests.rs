@@ -252,6 +252,70 @@ async fn check_saved_cloud_title(on_admission: bool) -> color_eyre::Result<()> {
 }
 
 #[tokio::test]
+async fn cloud_conversations_skip_local_first_turn_title_context() {
+    let app = make_test_app().await;
+    let (client, _commands, _server_events) =
+        codex_app_server_client::CloudClient::channel(/*capacity*/ 1);
+    let server = crate::app_server_session::AppServerSession::new(
+        crate::backend_id::BackendId::new(),
+        codex_app_server_client::AppServerClient::Cloud(client),
+        crate::app_server_session::ThreadParamsMode::Cloud,
+    );
+    assert!(
+        app.first_turn_title_context(&server, ThreadId::new(), false)
+            .await
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn first_turn_title_context_is_added_only_before_the_first_turn() -> color_eyre::Result<()> {
+    let mut app = make_test_app().await;
+    let mut server = crate::start_embedded_app_server_for_picker(&app.config).await?;
+    let started = server.start_thread(&app.config).await?;
+    let thread_id = started.session.thread_id;
+    app.enqueue_primary_thread_session(started.session, started.turns)
+        .await?;
+    assert!(
+        app.first_turn_title_context(&server, thread_id, false)
+            .await
+            .is_some()
+    );
+    assert!(
+        app.first_turn_title_context(&server, thread_id, true)
+            .await
+            .is_none()
+    );
+    let turn = Turn {
+        id: "first-turn".to_string(),
+        client_turn_id: None,
+        root_turn_id: None,
+        items: Vec::new(),
+        items_view: Default::default(),
+        status: TurnStatus::InProgress,
+        error: None,
+        started_at: None,
+        completed_at: None,
+        duration_ms: None,
+    };
+    app.enqueue_thread_notification(
+        thread_id,
+        ServerNotification::TurnStarted(codex_app_server_protocol::TurnStartedNotification {
+            thread_id: thread_id.to_string(),
+            turn,
+        }),
+    )
+    .await?;
+    assert!(
+        app.first_turn_title_context(&server, thread_id, false)
+            .await
+            .is_none()
+    );
+    server.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn automatic_thread_title_skips_saved_names_before_starting_a_hidden_request()
 -> color_eyre::Result<()> {
     let mut app = make_test_app().await;
