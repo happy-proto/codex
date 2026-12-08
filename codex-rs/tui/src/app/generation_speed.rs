@@ -8,13 +8,16 @@ impl App {
     ) -> Option<crate::chatwidget::LiveGenerationSpeedTarget> {
         let active = self.current_displayed_thread_id()?;
         let passive = self
-            .threads.side_threads
+            .threads
+            .side_threads
             .get(&active)
             .map(|side| side.parent_thread_id)
             .or_else(|| self.side_thread_for_parent(active))?;
-        self.threads.side_companions
+        self.threads
+            .side_companions
             .get(&passive)?
-            .bottom.as_ref()?
+            .bottom
+            .as_ref()?
             .workspace_generation_speed_target(passive)
     }
 
@@ -31,7 +34,9 @@ impl App {
         let Some(state_db) = state_db else {
             self.chat_widget.set_live_generation_speed(None);
             for companion in self.threads.side_companions.values_mut() {
-                if let Some(bottom) = companion.bottom.as_mut() { bottom.set_recent_generation_speed(None); }
+                if let Some(bottom) = companion.bottom.as_mut() {
+                    bottom.set_recent_generation_speed(None);
+                }
             }
             return;
         };
@@ -71,7 +76,11 @@ impl App {
         if self.chat_widget.live_generation_speed_target().as_ref() == Some(&target) {
             self.chat_widget.set_live_generation_speed(speed);
         } else if self.passive_generation_speed_target().as_ref() == Some(&target)
-            && let Some(bottom) = self.threads.side_companions.get_mut(&target.thread_id).and_then(|pane| pane.bottom.as_mut())
+            && let Some(bottom) = self
+                .threads
+                .side_companions
+                .get_mut(&target.thread_id)
+                .and_then(|pane| pane.bottom.as_mut())
         {
             bottom.set_recent_generation_speed(speed);
         }
@@ -79,6 +88,26 @@ impl App {
 
     pub(super) async fn refresh_generation_speeds(&mut self, thread_id: ThreadId) {
         self.chat_widget.generation_speeds = self.load_generation_speeds(thread_id).await;
+    }
+
+    pub(super) async fn refresh_parked_generation_speeds(&mut self, thread_id: ThreadId) {
+        if !self.threads.side_companions.contains_key(&thread_id) {
+            return;
+        }
+        let speeds = self.load_generation_speeds(thread_id).await;
+        if let Some(widget) = self
+            .threads
+            .side_companions
+            .get_mut(&thread_id)
+            .and_then(|companion| companion.projection.as_deref_mut())
+            .or_else(|| {
+                self.background_voice
+                    .as_deref_mut()
+                    .filter(|owner| owner.thread_id() == Some(thread_id))
+            })
+        {
+            widget.generation_speeds = speeds;
+        }
     }
 
     async fn load_generation_speeds(

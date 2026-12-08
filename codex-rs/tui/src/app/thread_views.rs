@@ -193,9 +193,14 @@ impl ThreadViews {
     }
 
     pub(super) fn remove(&mut self, key: ThreadKey) {
-        if self.current_key() != Some(key) {
-            self.views.remove(&ViewAddress::Thread(key));
+        self.take_parked(key);
+    }
+
+    pub(super) fn take_parked(&mut self, key: ThreadKey) -> Option<Box<ThreadView>> {
+        if self.current_key() == Some(key) {
+            return None;
         }
+        self.views.remove(&ViewAddress::Thread(key))
     }
 
     fn bind_current(&mut self, address: ViewAddress) {

@@ -1,8 +1,3 @@
-use std::time::Duration;
-use ratatui::widgets::StatefulWidgetRef;
-use crate::tui::FrameRequester;
-use crate::bottom_pane::StatusLineFocus;
-use crate::bottom_pane::FooterLayout;
 //! Lay out paired conversations and handle pointer resizing for both workspace dividers.
 
 use super::App;
@@ -15,11 +10,14 @@ use super::sidebar::SidebarLayout;
 use crate::bottom_pane::CommandPopupPlacement;
 use crate::bottom_pane::ComposerGap;
 use crate::bottom_pane::ComposerRenderOptions;
+use crate::bottom_pane::FooterLayout;
+use crate::bottom_pane::StatusLineFocus;
 use crate::custom_terminal::Frame;
 use crate::legacy_core::config::edit::ConfigEdit;
 use crate::legacy_core::config::edit::ConfigEditsBuilder;
 use crate::local_settings::LocalSettings;
 use crate::render::renderable::Renderable;
+use crate::tui::FrameRequester;
 use crate::tui::Tui;
 use crate::tui::TuiEvent;
 use codex_protocol::ThreadId;
@@ -34,6 +32,8 @@ use crossterm::event::MouseEventKind::Up;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
+use ratatui::widgets::StatefulWidgetRef;
+use std::time::Duration;
 
 pub(super) const GAP: u16 = 1;
 pub(super) const MIN_SPLIT_WIDTH: u16 = 100;
@@ -577,14 +577,18 @@ impl SidePaneLayout {
     pub(super) fn paint_companion(
         &self,
         companion: &mut SideCompanion,
+        voice: Option<&crate::chatwidget::ChatWidget>,
         frame: &mut Frame<'_>,
         settings: &LocalSettings,
-        frames: &crate::tui::FrameRequester,
+        frames: &FrameRequester,
         watch_only: bool,
-    ) {
+    ) -> Option<std::sync::Arc<dyn crate::history_cell::HistoryCell>> {
         if watch_only || companion.bottom.is_none() {
             self.paint_companion_without_composer(companion, frame, settings, frames, watch_only);
-            return;
+            return companion
+                .answer
+                .as_ref()
+                .and_then(|answer| companion.cells.get(answer.index).cloned());
         }
         companion.flush_answer();
         let bottom = companion.bottom.as_mut().expect("parked composer");
@@ -628,13 +632,59 @@ impl SidePaneLayout {
             height: above,
             ..area
         };
+        let widget = companion
+            .projection
+            .as_deref()
+            .or_else(|| voice.filter(|owner| owner.thread_id() == Some(self.passive_thread)));
+        let stream = widget.and_then(|widget| widget.side_stream_snapshot());
+        let has_stream = stream.is_some();
+        let reflowed_cells =
+            stream.map(|stream| {
+                use crate::app_event::CapturedSideStream;
+                use crate::history_cell;
+                use crate::history_cell::HistoryCell;
+                use std::sync::Arc;
+                let (start, cell): (_, Arc<dyn HistoryCell>) = match stream {
+                    CapturedSideStream::Answer { cell, .. } => (
+                        super::resize_reflow::trailing_run_start::<history_cell::AgentMessageCell>(
+                            &companion.cells,
+                        ),
+                        cell,
+                    ),
+                    CapturedSideStream::Plan(cell) => (
+                        super::resize_reflow::trailing_run_start::<
+                            history_cell::ProposedPlanStreamCell,
+                        >(&companion.cells),
+                        cell,
+                    ),
+                };
+                let mut cells = companion.cells[..start].to_vec();
+                cells.push(cell);
+                cells
+            });
+        let active = if let Some(widget) = widget {
+            widget.side_active_cell().filter(|cell| {
+                !has_stream
+                    || (!cell
+                        .as_any()
+                        .is::<crate::history_cell::StreamingAgentTailCell>()
+                        && !cell
+                            .as_any()
+                            .is::<crate::history_cell::StreamingPlanTailCell>())
+            })
+        } else {
+            companion.display.active.as_deref()
+        };
+        let auxiliary = widget
+            .map(|widget| widget.side_auxiliary_lines(area.width))
+            .unwrap_or_else(|| companion.display.auxiliary.clone());
         crate::markdown_render::preferences::with_visible_local_paths(|| {
             companion.view.render_parked(
                 transcript,
                 frame.buffer,
-                &companion.cells,
-                companion.display.active.as_deref(),
-                &companion.display.auxiliary,
+                reflowed_cells.as_deref().unwrap_or(&companion.cells),
+                active,
+                &auxiliary,
                 settings.tui.collapse_turn_details,
             );
         });
@@ -650,6 +700,14 @@ impl SidePaneLayout {
         if !watch_only {
             bottom.render(composer, frame.buffer);
         }
+        reflowed_cells
+            .and_then(|mut cells| cells.pop())
+            .or_else(|| {
+                companion
+                    .answer
+                    .as_ref()
+                    .and_then(|answer| companion.cells.get(answer.index).cloned())
+            })
     }
 
     /// Paint the divider, retained transcript and draft without claiming the terminal cursor.

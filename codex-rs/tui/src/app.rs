@@ -290,6 +290,7 @@ mod side_capture;
 mod side_companion;
 mod side_focus;
 mod side_pane;
+mod side_projection;
 mod sidebar;
 mod sidebar_close;
 mod sidebar_document;
@@ -343,10 +344,10 @@ use self::loaded_threads::find_loaded_subagent_threads_for_primary;
 use self::pending_interactive_replay::PendingInteractiveReplayState;
 pub(crate) use self::platform_actions::WindowsSandboxHost;
 use self::platform_actions::*;
-use self::side_companion::SideCompanion;
 use self::side::SideParentStatus;
 use self::side::SideParentStatusChange;
 use self::side::SideThreadState;
+use self::side_companion::SideCompanion;
 use self::startup_prompts::*;
 pub(crate) use self::thread_events::ThreadInterruptFailure;
 use self::thread_events::*;
@@ -1340,7 +1341,9 @@ impl App {
                     .get_mut(&current.passive_thread)
                     .and_then(|pane| {
                         let bottom = pane.bottom.as_mut()?;
-                        bottom.handle_composer_mouse(*press).then(|| bottom.composer_cursor())
+                        bottom
+                            .handle_composer_mouse(*press)
+                            .then(|| bottom.composer_cursor())
                     });
                 if let Err(err) = self.toggle_side_conversation(tui, app_server).await {
                     self.chat_widget.add_error_message(err.to_string());
@@ -1594,6 +1597,7 @@ impl App {
                         owner.refresh_realtime_microphone_level();
                     }
                     self.chat_widget.pre_draw_tick();
+                    self.tick_side_projections(&tui.frame_requester());
                     self.refresh_agents_overview_usage(app_server, tui.frame_requester());
                     let rendered_area =
                         self.render_chat_frame(tui, screen_size, /*preserve_pet*/ true)?;
