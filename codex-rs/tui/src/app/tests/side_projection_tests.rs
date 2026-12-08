@@ -225,7 +225,7 @@ async fn workspace_retained_projection_stream_and_history_stay_on_the_background
         .side_stream_snapshot()
         .expect("retained answer stream")
     {
-        CapturedSideStream::Answer(cell) => cell
+        CapturedSideStream::Answer { cell, .. } => cell
             .transcript_lines(100)
             .iter()
             .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
