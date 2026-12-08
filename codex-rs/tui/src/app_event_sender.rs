@@ -35,6 +35,12 @@ enum ViewRouting {
     View,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SideProjectionRoute {
+    pub(crate) thread_id: ThreadId,
+    pub(crate) generation: uuid::Uuid,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct AppEventSender {
     channel: Arc<Mutex<UnboundedSender<AppEvent>>>,
@@ -42,6 +48,7 @@ pub(crate) struct AppEventSender {
     pub(crate) voice_only: Arc<AtomicBool>,
     pub(crate) backend_id: Option<crate::backend_id::BackendId>,
     generation: Option<uuid::Uuid>,
+    pub(crate) side_projection: Arc<OnceLock<SideProjectionRoute>>,
     view_routing: ViewRouting,
     view: ThreadViewId,
 }
@@ -71,6 +78,7 @@ impl AppEventSender {
         Self {
             channel: Arc::new(Mutex::new(app_event_tx)),
             voice_only: Arc::default(),
+            side_projection: Arc::default(),
             pasted_images: Arc::default(),
             backend_id: None,
             generation: None,
@@ -162,6 +170,7 @@ impl AppEventSender {
         Self {
             channel: Arc::new(Mutex::new(app_event_tx)),
             voice_only: Arc::default(),
+            side_projection: Arc::default(),
             pasted_images: self.pasted_images.clone(),
             backend_id: None,
             generation: None,
@@ -185,6 +194,29 @@ impl AppEventSender {
     /// Send an event to the app event channel. If it fails, we swallow the
     /// error and log it.
     pub(crate) fn send(&self, event: AppEvent) {
+        if let Some(route) = self.side_projection.get().copied() {
+            if matches!(
+                &event,
+                AppEvent::InsertHistoryCell(_)
+                    | AppEvent::CompleteBackgroundCommand(_)
+                    | AppEvent::ConsolidateAgentMessage { .. }
+                    | AppEvent::ConsolidateProposedPlan(_)
+                    | AppEvent::StartCommitAnimation
+                    | AppEvent::StopCommitAnimation
+                    | AppEvent::CommitRealtimeTranscriptHistory
+            ) {
+                let _ = self.try_send_scoped(AppEvent::SideProjectionEvent {
+                    route,
+                    event: Box::new(event),
+                });
+                return;
+            }
+            // A retained typed widget is a display projection, never another controller.
+            // The existing voice owner keeps its separate voice-only allowlist below.
+            if !self.voice_only.load(Ordering::Relaxed) {
+                return;
+            }
+        }
         // A parked voice owner keeps processing its session, but its UI and queued
         // typed work must not act on the visible session. Thread-scoped metadata still applies.
         if self.voice_only.load(Ordering::Relaxed)
