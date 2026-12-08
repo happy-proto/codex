@@ -115,10 +115,7 @@ impl ScheduledRunCell {
 impl HistoryCell for ScheduledRunCell {
     fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
         let accent = accent_color();
-        let mut header = vec![
-            "◷ Scheduled run".fg(accent).bold(),
-            format!("  {}", self.time).dim(),
-        ];
+        let mut header = vec!["◷ Scheduled run".fg(accent).bold()];
         if !self.name.trim().is_empty() {
             header.extend([Span::from(" · ").dim(), self.name.clone().bold()]);
         }
@@ -132,6 +129,7 @@ impl HistoryCell for ScheduledRunCell {
         if let Some(status) = status {
             header.extend([Span::from(" · ").dim(), status]);
         }
+        header.push(format!("  {}", self.time).dim());
         let mut lines = vec![Line::from(header)];
         let marker = Line::from("│ ".fg(accent).dim());
         lines.extend(word_wrap_lines(
@@ -203,8 +201,8 @@ mod tests {
 
         let lines = run.display_lines(80);
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].spans[1], format!("  {}", run.time).dim());
-        assert_eq!(lines[0].spans[3], "你好 2/3".bold());
+        assert_eq!(lines[0].spans[2], "你好 2/3".bold());
+        assert_eq!(lines[0].spans[3], format!("  {}", run.time).dim());
         assert_eq!(run.transcript_lines(80)[2].to_string(), "只回复你好");
     }
 
@@ -229,7 +227,10 @@ mod tests {
             compact[0].spans[0],
             "◷ Scheduled run".fg(accent_color()).bold()
         );
-        assert!(compact[0].to_string().ends_with(" · Continuing"));
+        assert_eq!(
+            compact[0].to_string(),
+            format!("◷ Scheduled run · Continuing  {}", run.time)
+        );
         assert_eq!(compact[1].to_string(), "│ Waiting for rollout.");
         let wrapped = run.display_lines(15);
         assert_eq!(wrapped[1].to_string(), "│ Waiting for");
@@ -244,9 +245,9 @@ mod tests {
         assert!(
             run.display_lines(80)[0]
                 .to_string()
-                .ends_with("Stop condition met")
+                .ends_with(&format!("Stop condition met  {}", run.time))
         );
         run.set_turn_status(TurnStatus::Failed);
-        assert_eq!(run.display_lines(80)[0].spans.last(), Some(&"Failed".red()));
+        assert_eq!(run.display_lines(80)[0].spans[2], "Failed".red());
     }
 }
