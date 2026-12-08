@@ -2,9 +2,11 @@
 //! store continues to own replay.
 
 use super::ThreadEventStore;
+#[cfg(test)]
 use super::resize_reflow::trailing_run_start;
 use super::thread_views::ThreadView;
 use crate::app_event::CapturedSideDisplay;
+#[cfg(test)]
 use crate::app_event::CapturedSideStream;
 use crate::app_event::CapturedSideWork;
 use crate::git_action_directives::parse_assistant_markdown;
@@ -69,6 +71,7 @@ impl SideCompanion {
                 .can_scroll_without_refresh(&self.cells, /*live_key*/ None)
     }
 
+    #[cfg(test)]
     pub(super) fn capture(view: &mut ThreadView) -> Self {
         let width = view.transcript_view.remaining_area().width.max(1);
         let commit_activity = view.chat_widget.has_completed_tool_activity();
