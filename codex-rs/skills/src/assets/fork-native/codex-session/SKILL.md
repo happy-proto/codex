@@ -16,7 +16,7 @@ description: 通过当前 Codex app-server 管理独立会话。用于列出、�
 - `send` 和 `create` 的 `--prompt` 必须含有非空白内容，原始参数最多 1,000 个 UTF-8 字节。消息封装和转义后也有上限，超限时缩短原消息。
 - `codex task send <thread-id> --prompt '<消息>'` 把消息提交给目标。记录返回的 `turn.id`，需要核实送达时从目标历史匹配该回合。命令成功表示 app-server 已受理。断线后先核对目标回合，再决定是否重试。
 - `codex task create --prompt '<任务>'` 创建并启动独立会话。可用 `--title` 命名。用户要求创建新会话时使用。
-- `codex task fork [thread-id]` 从已有会话复制历史，不启动回合。
+- `codex task fork [thread-id]` 从已有会话复制已完成的历史，不启动回合。源会话正在运行时，排除当前未完成的回合。
 - `codex task wait <thread-id>... --timeout-seconds 30` 等待目标完成或需要审批及输入。`--timeout-seconds 0` 返回即时快照。记录 `polls[].cursor`，用 `--after '<thread-id>=<cursor>'` 等待更新，每个目标可提供一个游标。用 `wake.turnId` 核对具体回合。
 - `codex task rename '<标题>' [--thread-id <id>] [--only-if-unnamed]` 设置标题。初次自动命名用 `--only-if-unnamed`。
 - `codex task archive <thread-id>` 归档目标及其子会话，`codex task unarchive <thread-id>` 恢复单个会话。
