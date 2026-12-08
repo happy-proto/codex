@@ -12,6 +12,12 @@ use std::ops::DerefMut;
 /// Voice keeps its editor past the capture boundary.
 pub(super) struct BackgroundVoice(Box<ThreadView>);
 
+impl BackgroundVoice {
+    pub(super) fn into_widget(self) -> ChatWidget {
+        self.0.chat_widget
+    }
+}
+
 impl Deref for BackgroundVoice {
     type Target = ChatWidget;
 
@@ -105,7 +111,14 @@ impl App {
                 .get(&self.primary_thread_id)
                 .is_some_and(|pane| pane.agents.detail == Some(pair))
         {
-            let pane = SideCompanion::capture(view);
+            let route = crate::app_event_sender::SideProjectionRoute {
+                thread_id: key.thread_id,
+                generation: uuid::Uuid::new_v4(),
+            };
+            let mut pane = SideCompanion::capture_projection(view, route);
+            if let Some(parked) = self.thread_views.take_parked(key) {
+                pane.projection = Some(Box::new(parked.chat_widget));
+            }
             self.threads.side_companions.insert(key.thread_id, pane);
         }
         owner.set_parked_key(/*key*/ None);

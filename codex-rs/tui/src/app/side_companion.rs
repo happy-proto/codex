@@ -25,6 +25,9 @@ use std::time::Instant;
 
 pub(super) struct SideCompanion {
     pub(super) bottom: Option<Box<crate::bottom_pane::BottomPane>>,
+    pub(super) route: Option<crate::app_event_sender::SideProjectionRoute>,
+    pub(super) projection: Option<Box<crate::chatwidget::ChatWidget>>,
+    pub(super) commit_ticks: bool,
     pub(super) display: CapturedSideDisplay,
     pub(super) cells: Vec<Arc<dyn HistoryCell>>,
     pub(super) view: TranscriptView,
@@ -56,9 +59,11 @@ impl SideAnswer {
 
 impl SideCompanion {
     pub(super) fn can_scroll_without_refresh(&self) -> bool {
-        self.answer
-            .as_ref()
-            .is_none_or(|answer| answer.pending.is_empty())
+        !self.commit_ticks
+            && self
+                .answer
+                .as_ref()
+                .is_none_or(|answer| answer.pending.is_empty())
             && self
                 .view
                 .can_scroll_without_refresh(&self.cells, /*live_key*/ None)
@@ -97,6 +102,9 @@ impl SideCompanion {
         view.transcript_view.document_links = false;
         Self {
             bottom: Some(view.chat_widget.take_parked_bottom_pane()),
+            route: None,
+            projection: None,
+            commit_ticks: false,
             display,
             parked_tail: view.transcript_cells.len(),
             cells: std::mem::take(&mut view.transcript_cells),
@@ -105,9 +113,27 @@ impl SideCompanion {
         }
     }
 
+    pub(super) fn capture_projection(
+        view: &mut ThreadView,
+        route: crate::app_event_sender::SideProjectionRoute,
+    ) -> Self {
+        let mut pane = Self::empty(view.chat_widget.session_cwd().to_path_buf());
+        view.chat_widget.park_side_projection(route);
+        pane.route = Some(route);
+        pane.commit_ticks = view.chat_widget.has_side_stream();
+        pane.bottom = Some(view.chat_widget.take_parked_bottom_pane());
+        pane.cells = std::mem::take(&mut view.transcript_cells);
+        pane.view = std::mem::take(&mut view.transcript_view);
+        pane.view.document_links = false;
+        pane
+    }
+
     pub(super) fn empty(cwd: PathBuf) -> Self {
         Self {
             bottom: None,
+            route: None,
+            projection: None,
+            commit_ticks: false,
             display: CapturedSideDisplay {
                 rendered_completion_turn_ids: Default::default(),
                 generated_images: Default::default(),
