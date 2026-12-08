@@ -8,7 +8,8 @@ impl App {
     ) -> Option<crate::chatwidget::LiveGenerationSpeedTarget> {
         let active = self.current_displayed_thread_id()?;
         let passive = self
-            .threads.side_threads
+            .threads
+            .side_threads
             .get(&active)
             .map(|side| side.parent_thread_id)
             .or_else(|| self.side_thread_for_parent(active))?;
@@ -80,6 +81,26 @@ impl App {
 
     pub(super) async fn refresh_generation_speeds(&mut self, thread_id: ThreadId) {
         self.chat_widget.generation_speeds = self.load_generation_speeds(thread_id).await;
+    }
+
+    pub(super) async fn refresh_parked_generation_speeds(&mut self, thread_id: ThreadId) {
+        if !self.threads.side_companions.contains_key(&thread_id) {
+            return;
+        }
+        let speeds = self.load_generation_speeds(thread_id).await;
+        if let Some(widget) = self
+            .threads
+            .side_companions
+            .get_mut(&thread_id)
+            .and_then(|companion| companion.projection.as_deref_mut())
+            .or_else(|| {
+                self.background_voice
+                    .as_deref_mut()
+                    .filter(|owner| owner.thread_id() == Some(thread_id))
+            })
+        {
+            widget.generation_speeds = speeds;
+        }
     }
 
     async fn load_generation_speeds(
