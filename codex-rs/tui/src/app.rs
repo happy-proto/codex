@@ -292,6 +292,7 @@ mod session_picker;
 mod side;
 mod side_focus;
 mod side_pane;
+mod side_projection;
 mod sidebar;
 mod sidebar_close;
 mod sidebar_document;
@@ -350,6 +351,7 @@ use self::platform_actions::*;
 use self::side::SideParentStatus;
 use self::side::SideParentStatusChange;
 use self::side::SideThreadState;
+use self::side_companion::SideCompanion;
 use self::startup_prompts::*;
 pub(crate) use self::thread_events::ThreadInterruptFailure;
 use self::thread_events::*;
@@ -1596,6 +1598,7 @@ impl App {
                     }
                     self.chat_widget.pre_draw_tick();
                     self.preload_cloud_overview_thread(tui.frame_requester());
+                    self.tick_side_projections(&tui.frame_requester());
                     self.refresh_agents_overview_usage(app_server, tui.frame_requester());
                     let rendered_area =
                         self.render_chat_frame(tui, screen_size, /*preserve_pet*/ true)?;
