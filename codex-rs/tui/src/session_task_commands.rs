@@ -1,3 +1,5 @@
+use crate::app_server_session::inherit_thread_start_settings;
+use crate::app_server_session::request_thread_start_with_history_fallback;
 use crate::dynamic_tools::prepare_delegated_prompt;
 use crate::dynamic_tools::resume_delegation_target;
 use crate::dynamic_tools::same_thread_id;
@@ -10,7 +12,12 @@ use codex_app_server_client::RemoteAppServerEndpoint;
 use codex_app_server_protocol::DynamicToolCallParams;
 use codex_app_server_protocol::JSONRPCRequest;
 use codex_app_server_protocol::RequestId;
+use codex_app_server_protocol::SandboxPolicy;
+use codex_app_server_protocol::ThreadHistoryMode;
+use codex_app_server_protocol::ThreadStartParams;
+use codex_app_server_protocol::TurnEnvironmentParams;
 use codex_utils_home_dir::find_codex_home;
+use codex_utils_path_uri::LegacyAppPathString;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use color_eyre::eyre::eyre;
@@ -261,21 +268,13 @@ impl TaskClient<'_> {
         .await
     }
 
-    async fn resume(&mut self, thread_id: &str) -> Result<Value> {
-        self.rpc(
-            "thread/resume",
-            json!({"threadId": thread_id, "excludeTurns": true}),
-        )
-        .await
-    }
-
     async fn start_turn(
         &mut self,
         thread_id: &str,
         tool: &str,
         prompt: String,
         model: Option<String>,
-        sandbox_policy: Option<&Value>,
+        sandbox_policy: Option<&SandboxPolicy>,
     ) -> Result<Value> {
         let result = self
             .rpc(
@@ -407,56 +406,53 @@ impl TaskClient<'_> {
                 let source_id = current_thread()?;
                 let prompt =
                     prepare_delegated_prompt(&source_id, &prompt).map_err(|err| eyre!(err))?;
-                let source = self.resume(&source_id).await?;
-                if source["thread"]["ephemeral"] == true {
+                let (thread, source) =
+                    resume_delegation_target(&self.handle(), &source_id, /*config*/ None)
+                        .await
+                        .map_err(|error| eyre!(error))?;
+                if thread.ephemeral {
                     return Err(eyre!(
                         "ephemeral sessions cannot create inspectable background sessions"
                     ));
                 }
-                let mut params = json!({
-                    "cwd": source["cwd"],
-                    "model": model.as_deref().or_else(|| source["model"].as_str()),
-                    "modelProvider": source["modelProvider"],
-                    "serviceTier": source["serviceTier"],
-                    "projectId": source["thread"]["projectId"],
-                    "historyMode": source["thread"]["historyMode"],
-                    "runtimeWorkspaceRoots": source["runtimeWorkspaceRoots"],
-                    "approvalPolicy": source["approvalPolicy"],
-                    "approvalsReviewer": source["approvalsReviewer"]
-                });
-                let sandbox_policy = if let Some(profile) =
-                    source["activePermissionProfile"]["id"].as_str()
-                {
-                    params["permissions"] = json!(profile);
-                    None
-                } else {
-                    let sandbox = &source["sandbox"];
-                    let mode = match sandbox["type"].as_str() {
-                        Some("dangerFullAccess") => "danger-full-access",
-                        Some("workspaceWrite") => "workspace-write",
-                        Some("readOnly") => "read-only",
-                        _ => {
-                            return Err(eyre!(
-                                "cannot inherit the source session's sandbox without a named permission profile"
-                            ));
-                        }
-                    };
-                    params["sandbox"] = json!(mode);
-                    Some(sandbox)
+                let mut params = ThreadStartParams {
+                    cwd: Some(thread.cwd.as_str().to_owned()),
+                    model_provider: Some(thread.model_provider),
+                    project_id: thread.project_id,
+                    history_mode: (thread.history_mode == ThreadHistoryMode::Paginated)
+                        .then_some(ThreadHistoryMode::Paginated),
+                    ..Default::default()
                 };
+                let turn_params = inherit_thread_start_settings(&mut params, source)
+                    .map_err(|error| eyre!(error))?;
+                if let Some(model) = model {
+                    params.model = Some(model);
+                }
                 let checkout = if worktree {
                     let (service, checkout) = self.allocate_worktree(&source_id, revision).await?;
-                    params["cwd"] = json!(checkout.cwd);
-                    params["runtimeWorkspaceRoots"] = json!([checkout.cwd]);
-                    params["environments"] = json!([{
-                        "environmentId": codex_exec_server::LOCAL_ENVIRONMENT_ID,
-                        "cwd": checkout.cwd
+                    let cwd = checkout.cwd.to_str().ok_or_else(|| {
+                        eyre!(
+                            "worktree path is not valid UTF-8: {}",
+                            checkout.cwd.display()
+                        )
+                    })?;
+                    params.cwd = Some(cwd.to_owned());
+                    params.environments = Some(vec![TurnEnvironmentParams {
+                        environment_id: codex_exec_server::LOCAL_ENVIRONMENT_ID.to_owned(),
+                        cwd: LegacyAppPathString::from_path(checkout.cwd.as_path()),
+                        runtime_workspace_roots: None,
                     }]);
                     Some((service, checkout))
                 } else {
                     None
                 };
-                let started = self.rpc("thread/start", params).await.wrap_err_with(|| {
+                let (started, _, _) = request_thread_start_with_history_fallback(
+                    &self.handle(),
+                    RequestId::String(Uuid::new_v4().to_string()),
+                    params,
+                )
+                .await
+                .wrap_err_with(|| {
                     checkout.as_ref().map_or_else(
                         || "could not confirm session creation".to_owned(),
                         |(_, checkout)| {
@@ -467,13 +463,9 @@ impl TaskClient<'_> {
                         },
                     )
                 })?;
-                let id = started["thread"]["id"]
-                    .as_str()
-                    .ok_or_else(|| eyre!("thread/start did not return a thread ID"))?;
+                let id = started.thread.id.as_str();
                 let attachment = if let Some((service, checkout)) = checkout {
-                    if started["cwd"].as_str().map(std::path::Path::new)
-                        != Some(checkout.cwd.as_path())
-                    {
+                    if started.cwd.as_path() != checkout.cwd.as_path() {
                         return Err(eyre!(
                             "thread {id} started outside the requested worktree; checkout retained at {}",
                             checkout.root.display()
@@ -501,7 +493,7 @@ impl TaskClient<'_> {
                         "create_thread",
                         prompt,
                         /*model*/ None,
-                        sandbox_policy,
+                        turn_params.sandbox_policy.as_ref(),
                     )
                     .await
                     .wrap_err_with(|| {
