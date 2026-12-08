@@ -588,11 +588,27 @@ impl SidePaneLayout {
         let completion = peer.transcript_cells.last().and_then(|cell| {
             cell.as_any().downcast_ref::<crate::history_cell::FinalMessageSeparator>()
         });
+<<<<<<< HEAD
         let widget = &mut peer.chat_widget;
         let hide_completion = widget.set_workspace_completion(completion, peer.transcript_view.has_completion_disclosure(&peer.transcript_cells)) && !watch_only;
         let view = &mut peer.transcript_view;
         view.set_workspace_completion(&peer.transcript_cells, hide_completion);
 
+=======
+        if completion.is_some() {
+            companion.view.sync_turn_details(
+                &companion.cells,
+                settings.tui.collapse_turn_details,
+                /*active*/ None,
+            );
+        }
+        let has_disclosure = companion.view.has_completion_disclosure(&companion.cells);
+        let hide_completion =
+            bottom.set_workspace_completion(completion, has_disclosure) && !watch_only;
+        companion
+            .view
+            .set_workspace_completion(&companion.cells, hide_completion);
+>>>>>>> 4e0ee62c (fix(tui): retain committed activity during pane handoff)
         let gap = ComposerGap::default();
         let bottom = widget.bottom_pane.parked_renderable(ComposerRenderOptions {
             shared_footer: Some(Rect::default()),
