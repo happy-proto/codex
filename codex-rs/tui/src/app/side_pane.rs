@@ -1,7 +1,6 @@
 //! Lay out paired conversations and handle pointer resizing for both workspace dividers.
 
 use super::App;
-use super::agents_overview::AGENTS_OVERVIEW_VIEW_ID;
 use super::side_companion::SideCompanion;
 use super::sidebar;
 use super::sidebar::PaneFocus;
