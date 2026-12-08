@@ -85,6 +85,7 @@ async fn first_turn_title_context_is_added_only_before_the_first_turn() -> color
     );
     let turn = Turn {
         id: "first-turn".to_string(),
+        client_turn_id: None,
         root_turn_id: None,
         items: Vec::new(),
         items_view: Default::default(),
