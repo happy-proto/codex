@@ -35,7 +35,9 @@ impl App {
             // These are live events for the original widget, not snapshot replay.
             // Sender scoping and queue suppression provide the controller boundary.
             widget.handle_server_notification(notification.clone(), None);
-            widget.sync_side_activity(&mut companion.bottom);
+            if let Some(bottom) = companion.bottom.as_mut() {
+                widget.sync_side_activity(bottom);
+            }
             if let ServerNotification::ItemCompleted(completed) = notification
                 && matches!(
                     completed.item.payload,
@@ -45,7 +47,9 @@ impl App {
                 // Follow already queued history inserts. The widget defers exec ends while an
                 // answer streams, but the parked command must stop looking active immediately.
                 self.app_event_tx.send(AppEvent::SideProjectionEvent {
-                    route: companion.route,
+                    route: companion
+                        .route
+                        .expect("retained widget has a projection route"),
                     event: Box::new(AppEvent::SideCommandCompleted(
                         completed.item.payload.clone(),
                     )),
@@ -58,8 +62,9 @@ impl App {
         for (thread_id, companion) in &mut self.threads.side_companions {
             let widget = companion.projection.as_deref_mut().or_else(|| {
                 self.background_voice
-                    .as_deref_mut()
+                    .as_mut()
                     .filter(|owner| owner.thread_id() == Some(*thread_id))
+                    .map(|owner| &mut **owner)
             });
             if let Some(widget) = widget {
                 if companion.commit_ticks {
@@ -67,7 +72,9 @@ impl App {
                     frames.schedule_frame_in(COMMIT_ANIMATION_TICK);
                 }
                 widget.pre_draw_tick();
-                widget.sync_side_activity(&mut companion.bottom);
+                if let Some(bottom) = companion.bottom.as_mut() {
+                    widget.sync_side_activity(bottom);
+                }
             }
         }
     }
@@ -81,7 +88,7 @@ impl App {
             .threads
             .side_companions
             .get_mut(&route.thread_id)
-            .filter(|companion| companion.route == route)
+            .filter(|companion| companion.route == Some(route))
         else {
             return;
         };
@@ -208,8 +215,9 @@ impl App {
             AppEvent::CommitRealtimeTranscriptHistory => {
                 if let Some(owner) = companion.projection.as_deref_mut().or_else(|| {
                     self.background_voice
-                        .as_deref_mut()
+                        .as_mut()
                         .filter(|owner| owner.thread_id() == Some(route.thread_id))
+                        .map(|owner| &mut **owner)
                 }) {
                     companion.cells.extend(
                         owner
@@ -234,10 +242,7 @@ impl App {
     }
 }
 
-fn replace_side_stream<T: 'static>(
-    companion: &mut side::SideCompanion,
-    cell: Arc<dyn HistoryCell>,
-) {
+fn replace_side_stream<T: 'static>(companion: &mut SideCompanion, cell: Arc<dyn HistoryCell>) {
     let start = trailing_run_start::<T>(&companion.cells);
     let end = companion.cells.len();
     if start < end {
