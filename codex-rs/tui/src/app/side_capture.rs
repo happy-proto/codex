@@ -104,13 +104,17 @@ impl App {
         }
     }
 
-    pub(super) fn finish_side_capture(&mut self, pair: ThreadId, owner: ThreadViewId) {
+    pub(super) async fn finish_side_capture(&mut self, pair: ThreadId, owner: ThreadViewId) {
         let Some(key) = owner.parked_key() else {
             return;
         };
         if self.thread_views.current_key() == Some(key) {
             return;
         }
+        let status = match self.threads.thread_event_channels.get(&key.thread_id) {
+            Some(channel) => Some(channel.store.lock().await.workspace_status()),
+            None => None,
+        };
         let Some(view) = self
             .thread_views
             .get_including_voice_mut(key, &mut self.background_voice)
@@ -130,6 +134,11 @@ impl App {
                 generation: uuid::Uuid::new_v4(),
             };
             let mut pane = SideCompanion::capture_projection(view, route);
+            if let Some(status) = status
+                && let Some(bottom) = pane.bottom.as_mut()
+            {
+                bottom.set_workspace_status(status);
+            }
             if let Some(parked) = self.thread_views.take_parked(key) {
                 pane.projection = Some(Box::new(parked.chat_widget));
             }
