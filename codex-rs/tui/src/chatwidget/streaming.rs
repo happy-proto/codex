@@ -353,6 +353,17 @@ impl ChatWidget {
         .unwrap_or_default()
     }
 
+    pub(crate) fn take_parked_tool_activity(&mut self) -> Option<Box<dyn HistoryCell>> {
+        if self.has_completed_tool_activity() {
+            return self.transcript.take_active_cell();
+        }
+        None
+    }
+
+    pub(crate) fn rendered_completion_turn_ids(&self) -> &std::collections::HashMap<String, bool> {
+        &self.turn_lifecycle.rendered_completion_turn_ids
+    }
+
     pub(crate) fn take_parked_bottom_pane(&mut self) -> Box<crate::bottom_pane::BottomPane> {
         self.bottom_pane.take_for_side()
     }
