@@ -191,10 +191,10 @@ impl App {
                     )
                     .with_copy_source(copy_source),
                 );
-                replace_side_stream::<history_cell::AgentMessageCell>(companion, cell);
+                replace_side_stream::<history_cell::AgentMessageCell>(companion, cell, usize::MAX);
                 consolidated = true;
             }
-            AppEvent::ConsolidateProposedPlan(source) => {
+            AppEvent::ConsolidateProposedPlan(plan) => {
                 let cwd = companion
                     .projection
                     .as_ref()
@@ -206,8 +206,12 @@ impl App {
                             .map(|owner| owner.config_ref().cwd.as_path())
                     })
                     .unwrap_or(self.config.cwd.as_path());
-                let cell = Arc::new(history_cell::new_proposed_plan(source, cwd));
-                replace_side_stream::<history_cell::ProposedPlanStreamCell>(companion, cell);
+                let cell = Arc::new(history_cell::new_proposed_plan(plan.source, cwd));
+                replace_side_stream::<history_cell::ProposedPlanStreamCell>(
+                    companion,
+                    cell,
+                    plan.emitted_cells,
+                );
                 consolidated = true;
             }
             AppEvent::StartCommitAnimation => companion.commit_ticks = true,
@@ -242,9 +246,13 @@ impl App {
     }
 }
 
-fn replace_side_stream<T: 'static>(companion: &mut SideCompanion, cell: Arc<dyn HistoryCell>) {
-    let start = trailing_run_start::<T>(&companion.cells);
+fn replace_side_stream<T: 'static>(
+    companion: &mut SideCompanion,
+    cell: Arc<dyn HistoryCell>,
+    max_fragments: usize,
+) {
     let end = companion.cells.len();
+    let start = trailing_run_start::<T>(&companion.cells).max(end.saturating_sub(max_fragments));
     if start < end {
         companion
             .view
