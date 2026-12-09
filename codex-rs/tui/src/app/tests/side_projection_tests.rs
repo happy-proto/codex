@@ -29,7 +29,10 @@ async fn workspace_parked_sender_scopes_transcript_events_and_drops_commands() {
 
     sender.send(insert_history_event("background history"));
     clone.send(AppEvent::ConsolidateProposedPlan(
-        "background plan".to_string(),
+        crate::streaming::controller::FinalizedPlan {
+            source: "background plan".to_string(),
+            emitted_cells: 0,
+        },
     ));
     clone.interrupt();
 
