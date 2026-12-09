@@ -25,7 +25,11 @@ use tracing_test::internal::MockWriter;
 
 async fn retry_fixture(
     max_retries: u64,
-) -> (Arc<Session>, StepContext, async_channel::Receiver<Event>) {
+) -> (
+    Arc<Session>,
+    Arc<StepContext>,
+    async_channel::Receiver<Event>,
+) {
     let (session, turn, events) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
