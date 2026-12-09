@@ -4,14 +4,17 @@ use super::handle_response_stream_error;
 use super::log_retry;
 use super::should_report_first_websocket_retry;
 use crate::realtime_history::RealtimeHistoryState;
+use crate::session::session::Session;
 use crate::session::step_context::StepContext;
 use crate::session::tests::make_session_and_context;
-use crate::session::tests::make_session_and_context_with_rx;
+use crate::session::tests::make_session_and_context_with_auth_and_config_and_rx;
 use codex_analytics::CompactionPhase;
 use codex_http_client::RetryAfter;
+use codex_login::CodexAuth;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::RetryLimitReachedError;
 use codex_protocol::error::UnexpectedResponseError;
+use codex_protocol::protocol::Event;
 use codex_protocol::protocol::EventMsg;
 use http::StatusCode;
 use std::sync::Arc;
@@ -19,6 +22,18 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 use tracing_test::internal::MockWriter;
+
+async fn retry_fixture(
+    max_retries: u64,
+) -> (Arc<Session>, StepContext, async_channel::Receiver<Event>) {
+    let (session, turn, events) = make_session_and_context_with_auth_and_config_and_rx(
+        CodexAuth::from_api_key("Test API Key"),
+        Vec::new(),
+        |config| config.model_provider.stream_max_retries = Some(max_retries),
+    )
+    .await;
+    (session, StepContext::for_test(turn), events)
+}
 
 // Debug builds also notify on short reconnects. Exercise the release decision directly.
 #[tokio::test(start_paused = true)]
@@ -60,8 +75,7 @@ async fn first_websocket_retry_notice_requires_a_long_server_delay() {
 #[tokio::test]
 async fn websocket_message_too_large_does_not_retry_or_fallback(request: ResponsesStreamRequest) {
     for max_retries in [0, 50] {
-        let (session, turn_context, events) = make_session_and_context_with_rx().await;
-        let step_context = StepContext::for_test(turn_context);
+        let (session, step_context, events) = retry_fixture(max_retries).await;
         let mut client_session = session.services.model_client.new_session();
         let mut retry_state = ResponsesStreamRetryState::default();
         let error = codex_api::map_api_error(codex_api::ApiError::WebSocketClosed {
@@ -71,7 +85,6 @@ async fn websocket_message_too_large_does_not_retry_or_fallback(request: Respons
         let expected_message = error.to_string();
         let error = handle_response_stream_error(
             &mut retry_state,
-            max_retries,
             error,
             &mut client_session,
             &session,
@@ -103,14 +116,12 @@ async fn websocket_message_too_large_does_not_retry_or_fallback(request: Respons
 #[tokio::test]
 async fn overload_without_advice_waits_one_minute(request: ResponsesStreamRequest) {
     for max_retries in [1, 0] {
-        let (session, turn_context, events) = make_session_and_context_with_rx().await;
-        let step_context = StepContext::for_test(turn_context);
+        let (session, step_context, events) = retry_fixture(max_retries).await;
         let mut client_session = session.services.model_client.new_session();
         let mut retry_state = ResponsesStreamRetryState::default();
         tokio::time::pause();
         let retry = handle_response_stream_error(
             &mut retry_state,
-            max_retries,
             CodexErr::ServerOverloaded,
             &mut client_session,
             &session,
@@ -144,8 +155,7 @@ async fn overload_without_advice_waits_one_minute(request: ResponsesStreamReques
 /// 默认等待不能绕过已耗尽的重试预算或重复启用传输回退。
 #[tokio::test]
 async fn overload_default_wait_does_not_extend_retry_budget() {
-    let (session, turn_context) = make_session_and_context().await;
-    let step_context = StepContext::for_test(Arc::new(turn_context));
+    let (session, step_context, _events) = retry_fixture(1).await;
     let mut client_session = session.services.model_client.new_session();
     client_session.try_switch_fallback_transport(
         &step_context.turn.session_telemetry,
@@ -159,7 +169,6 @@ async fn overload_default_wait_does_not_extend_retry_budget() {
     let started = Instant::now();
     let error = handle_response_stream_error(
         &mut retry_state,
-        /*max_retries*/ 1,
         CodexErr::ServerOverloaded,
         &mut client_session,
         &session,
@@ -179,8 +188,7 @@ async fn overload_default_wait_does_not_extend_retry_budget() {
 #[test_case::test_case(120; "long")]
 #[tokio::test]
 async fn overload_preserves_server_retry_deadline(seconds: u64) {
-    let (session, turn_context) = make_session_and_context().await;
-    let step_context = StepContext::for_test(Arc::new(turn_context));
+    let (session, step_context, _events) = retry_fixture(1).await;
     let mut client_session = session.services.model_client.new_session();
     let mut retry_state = ResponsesStreamRetryState::default();
     tokio::time::pause();
@@ -189,7 +197,6 @@ async fn overload_preserves_server_retry_deadline(seconds: u64) {
     tokio::time::advance(Duration::from_secs(elapsed)).await;
     let retry = handle_response_stream_error(
         &mut retry_state,
-        /*max_retries*/ 1,
         CodexErr::ServerOverloaded.with_retry_after(advice),
         &mut client_session,
         &session,
@@ -213,8 +220,7 @@ async fn overload_preserves_server_retry_deadline(seconds: u64) {
 /// 第五十次重试的本地指数退避不能超过一分钟。
 #[tokio::test]
 async fn local_retry_backoff_is_capped_at_one_minute() {
-    let (session, turn_context, events) = make_session_and_context_with_rx().await;
-    let step_context = StepContext::for_test(turn_context);
+    let (session, step_context, events) = retry_fixture(50).await;
     let mut client_session = session.services.model_client.new_session();
     let mut retry_state = ResponsesStreamRetryState {
         retries: 49,
@@ -223,7 +229,6 @@ async fn local_retry_backoff_is_capped_at_one_minute() {
     tokio::time::pause();
     let retry = handle_response_stream_error(
         &mut retry_state,
-        /*max_retries*/ 50,
         CodexErr::Stream("connection reset".into()),
         &mut client_session,
         &session,
@@ -250,15 +255,13 @@ async fn local_retry_backoff_is_capped_at_one_minute() {
 /// 即使没有服务端建议，首次和后续本地退避都报告等待及原始错误。
 #[tokio::test]
 async fn every_local_retry_reports_wait_and_reason() {
-    let (session, turn_context, events) = make_session_and_context_with_rx().await;
-    let step_context = StepContext::for_test(turn_context);
+    let (session, step_context, events) = retry_fixture(2).await;
     let mut client_session = session.services.model_client.new_session();
     let mut retry_state = ResponsesStreamRetryState::default();
     tokio::time::pause();
     for attempt in 1..=2 {
         let retry = handle_response_stream_error(
             &mut retry_state,
-            /*max_retries*/ 2,
             CodexErr::Stream("connection reset".into()),
             &mut client_session,
             &session,
@@ -293,15 +296,13 @@ async fn every_local_retry_reports_wait_and_reason() {
 #[tokio::test]
 async fn advised_retry_reports_wait_before_sleeping() {
     for max_retries in [1, 0] {
-        let (session, turn_context, events) = make_session_and_context_with_rx().await;
-        let step_context = StepContext::for_test(turn_context);
+        let (session, step_context, events) = retry_fixture(max_retries).await;
         let mut client_session = session.services.model_client.new_session();
         let mut retry_state = ResponsesStreamRetryState::default();
         tokio::time::pause();
         let advice = RetryAfter::from_delay(Duration::from_secs(10)).expect("retry deadline");
         let retry = handle_response_stream_error(
             &mut retry_state,
-            max_retries,
             CodexErr::InternalServerError.with_retry_after(advice),
             &mut client_session,
             &session,
