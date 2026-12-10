@@ -60,6 +60,12 @@ impl App {
             .then(|| {
                 self.chat_widget
                     .thread_id()
+                    .filter(|id| {
+                        !self
+                            .threads
+                            .renames
+                            .contains_key(&self.thread_view_key(*id))
+                    })
                     .map(|id| (id, self.chat_widget.thread_name_revision()))
             })
             .flatten();
@@ -110,7 +116,13 @@ impl App {
         revision: Uuid,
         result: Result<Option<String>, String>,
     ) {
-        if !self.thread_name_refresh.finish(request_id) || self.reconnect.offline {
+        if !self.thread_name_refresh.finish(request_id)
+            || self.reconnect.offline
+            || self
+                .threads
+                .renames
+                .contains_key(&self.thread_view_key(thread_id))
+        {
             return;
         }
         match result {
