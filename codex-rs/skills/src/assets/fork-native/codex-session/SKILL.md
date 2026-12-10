@@ -30,11 +30,11 @@ description: 通过当前 Codex app-server 管理独立会话。用于列出、�
 
 ## 全新会话
 
-和上游 `codex_tui` MCP 一样，新会话在首个回合写入历史前，可能无法读取回合或接收跨会话委派。
-此时 `read --summary` 或 `send` 的恢复阶段可能返回 `list_turns is not supported yet`（`-32601`）或 `no rollout found`。
-如果 `send` 在恢复阶段返回这些错误，委派尚未提交。等目标已有可读取的回合后再试。
-如果目标必须保持原会话且尚无回合，向用户说明阻塞，请用户在目标会话发送首条消息。
-用户已授权新建会话时，可以用 `codex task create --prompt` 同时创建会话和发出首个任务。
+目标是同一 app-server 中已加载的普通会话时，拿到 ID 就能用 `codex task read <thread-id>`
+核对工作目录和状态，并用 `codex task send <thread-id> --prompt '<消息>'` 启动首轮。
+尚无回合时默认读取返回空页，即使它还未出现在 `codex task list` 中。
+如果目标在写入历史前已卸载，请用户提供当前仍加载的目标会话。用户已授权新建会话时，
+可以用 `codex task create --prompt` 同时创建会话和发出首个任务。
 
 ## Managed worktree
 
