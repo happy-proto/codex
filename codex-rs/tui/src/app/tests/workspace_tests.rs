@@ -21,17 +21,22 @@ async fn pair() -> Result<(Box<App>, tui::Tui, ThreadId, ThreadId)> {
     let main = ThreadId::new();
     let side = ThreadId::new();
     app.primary_thread_id = Some(main);
-    app.threads.side_threads.insert(side, SideThreadState::new(main));
+    app.threads
+        .side_threads
+        .insert(side, SideThreadState::new(main));
     app.threads.sidebars.entry(Some(main)).or_default().show(
         sidebar::SidebarContent::Chat(side),
         sidebar::PaneFocus::Main,
     );
     let session = test_thread_session(side, app.config.cwd.to_path_buf());
-    app.chat_widget.handle_thread_session(session);
-    app.chat_widget.insert_str("side draft\nsecond side line");
-    let mut companion = SideCompanion::capture(app.thread_views.current_mut());
-    companion.cells.push(plain_line_cell("Side answer"));
-    app.threads.side_companions.insert(side, companion);
+    let (mut widget, _, _, _) =
+        crate::chatwidget::tests::make_chatwidget_manual_with_sender().await;
+    widget.handle_thread_session(session);
+    widget.insert_str("side draft\nsecond side line");
+    let mut peer = crate::app::thread_views::ThreadView::new(widget);
+    peer.transcript_cells.push(plain_line_cell("Side answer"));
+    let key = app.thread_view_key(side);
+    app.thread_views.insert(key, peer);
     let session = test_thread_session(main, app.config.cwd.to_path_buf());
     app.chat_widget.handle_thread_session(session);
     app.bind_thread_view(Some(main));
@@ -58,8 +63,11 @@ async fn workspace_passive_generation_speed_survives_idle_focus_and_rejects_fini
         .await?;
     assert!(app.chat_widget.live_generation_speed_target().is_none());
     assert!(app.has_live_generation_speed_target());
-    let target = app.threads.side_companions[&side]
-        .bottom.as_ref().unwrap()
+    let target = app
+        .view_for_thread(side)
+        .unwrap()
+        .chat_widget
+        .bottom_pane
         .workspace_generation_speed_target(side)
         .unwrap();
     app.finish_live_generation_speed(target.clone(), Some(23.8));
@@ -71,8 +79,11 @@ async fn workspace_passive_generation_speed_survives_idle_focus_and_rejects_fini
     assert_eq!(app.current_displayed_thread_id(), Some(main));
     app.enqueue_thread_notification(side, start("first"))
         .await?;
-    let recovered = app.threads.side_companions[&side]
-        .bottom.as_ref().unwrap()
+    let recovered = app
+        .view_for_thread(side)
+        .unwrap()
+        .chat_widget
+        .bottom_pane
         .workspace_generation_speed_target(side)
         .unwrap();
     assert_ne!(target, recovered);
@@ -98,8 +109,11 @@ async fn workspace_passive_generation_speed_survives_idle_focus_and_rejects_fini
     app.finish_live_generation_speed(target, Some(999.0));
     let text = side_frame(&mut app, &mut tui, Size::new(150, 24))?;
     assert!(!text.contains("token/s"), "{text}");
-    let current = app.threads.side_companions[&side]
-        .bottom.as_ref().unwrap()
+    let current = app
+        .view_for_thread(side)
+        .unwrap()
+        .chat_widget
+        .bottom_pane
         .workspace_generation_speed_target(side)
         .unwrap();
     app.finish_live_generation_speed(current.clone(), Some(42.0));
@@ -227,7 +241,8 @@ async fn workspace_search_and_copy_keep_both_hint_rows_and_the_shared_cursor() -
     app.transcript_view.cancel_search();
     let thread_view = app.thread_views.current_mut();
     assert!(
-        thread_view.transcript_view
+        thread_view
+            .transcript_view
             .begin_copy_mode(&thread_view.transcript_cells, None)
     );
     let copied = side_frame(&mut app, &mut tui, Size::new(120, 24))?;

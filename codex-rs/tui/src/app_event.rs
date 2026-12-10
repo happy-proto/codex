@@ -1457,11 +1457,6 @@ pub(crate) enum AppEvent {
     },
     /// Finish a command whose running cell has already been committed to history.
     CompleteBackgroundCommand(Box<crate::exec_cell::ExecCell>),
-    SideCommandCompleted(codex_app_server_protocol::ThreadItemPayload),
-    SideProjectionEvent {
-        route: crate::app_event_sender::SideProjectionRoute,
-        event: Box<AppEvent>,
-    },
     /// FIFO barrier after the completed turn's history insertions.
     TurnTipReady {
         thread_id: ThreadId,
