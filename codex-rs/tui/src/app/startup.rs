@@ -1506,13 +1506,9 @@ See the Codex keymap documentation for supported actions and examples."
         if !tui.is_terminal_focused() {
             app.recap.note_focus_lost(Instant::now());
         }
-        let _ =
-            app.initialize_server_version_notice(cli_version(), app_server.server_version());
+        let _ = app.initialize_server_version_notice(cli_version(), app_server.server_version());
         if initial_server_version_notice.is_none() {
-            app.update_server_version_overview_notice(
-                cli_version(),
-                /*server_version*/ None,
-            );
+            app.update_server_version_overview_notice(cli_version(), /*server_version*/ None);
         }
         // The MCP bridge and dynamic tools share the persistent completion mailbox.
         app.backend_registry.cloud_task_routing = app.saved_openings.tx.cloud_task_routing.clone();
@@ -1782,6 +1778,9 @@ See the Codex keymap documentation for supported actions and examples."
                         break Err(err);
                     }
                     continue;
+                }
+                if tui.program_resume.is_some() && !app.reconnect.offline {
+                    tui.update_program_resume(app.program_resume_target());
                 }
                 let displayed_owner = app.selected_backend_id();
                 let displayed_session = backends.registered_slot(displayed_owner);
@@ -2524,6 +2523,7 @@ See the Codex keymap documentation for supported actions and examples."
                     }
                     AppRunControl::Exit(reason) => break Ok(reason),
                 }
+            }
         };
         if matches!(
             exit_reason_result,
