@@ -1,4 +1,3 @@
 interface:
-  display_name: "同步 Codex 上游"
   short_description: "同步上游 alpha，提交推送并跟进 GitHub Release 发布验收"
   default_prompt: "用 $codex-upstream-sync 同步最新已发布的上游 alpha，提交并推送同步结果，持续跟进 CI，验收 GitHub Release 和发布产物，并更新中文发布说明。"
