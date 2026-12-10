@@ -1,6 +1,8 @@
 # 0035 CLI 定时任务
 
-`codex schedule` 管理计划、立即触发和运行历史。内置 `codex-schedule` 从自然语言使用相同入口，内置 `codex-session` 负责读取和接手普通会话。
+`codex schedule` 管理计划、立即触发和运行历史。`codex schedule list` 默认输出 YAML。脚本可用 `codex schedule list --json` 读取同样的字段。其它子命令仍输出 JSON。
+
+内置 `codex-schedule` 从自然语言使用相同入口，内置 `codex-session` 负责读取和接手普通会话。
 
 开发者技能目录默认省略描述时，仍为内置 `codex-schedule` 保留触发说明。说明覆盖稍后执行、提醒、重复检查和定时续接会话，并区分当前回合内等待已经启动的操作。目录原有的可见性和元数据预算仍生效。
 
@@ -19,6 +21,6 @@
 - `codex-rs/skills/src/assets/fork-native/codex-schedule/SKILL.md` 提供内置入口。
 - `codex-rs/ext/skills/src/render.rs` 保留内置调度入口的触发说明。目录渲染测试覆盖默认省略描述时的表现。
 - `codex-rs/tui/src/history_cell/scheduled_run.rs` 定义运行记录，显示测试覆盖旧记录、状态着色和窄视口摘要换行。
-- 用 CLI 集成测试验证常驻 daemon 经过重启后触发新会话及 heartbeat。日历单元测试覆盖错过触发与 DST。
+- 用 CLI 集成测试验证常驻 daemon 经过重启后触发新会话及 heartbeat，并核对计划列表的 YAML 和 JSON 内容相同。日历单元测试覆盖错过触发与 DST。
 
 同步上游时核对 daemon 生命周期、会话归档读取和原子提交接口。保留 fork RPC 命名空间与独立数据库。
