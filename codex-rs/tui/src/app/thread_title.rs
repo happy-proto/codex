@@ -245,7 +245,7 @@ impl App {
         if let AppServerRequestHandle::Cloud(handle) = request_handle {
             let side_prompt = (self.threads.side_threads.contains_key(&thread_id)
                 || expected_name.is_some())
-            .then(|| source_text.to_owned());
+            .then(|| prompt.clone());
             let history = app_server.request_view();
             let writer = app_server.automatic_thread_name_writer(thread_id, expected_name);
             let mut shutdown = self.cloud_title_shutdown.subscribe();
@@ -291,12 +291,7 @@ impl App {
             });
             return;
         }
-        let (prompt, fallback_title) = match destination {
-            ThreadTitleDestination::Automatic => (source_text.to_owned(), None),
-            ThreadTitleDestination::RenameSuggestion { .. } => {
-                (recent_conversation_thread_title_prompt(source_text), None)
-            }
-        };
+        let fallback_title = None;
         let config = self.chat_widget.config_ref();
         let options = TemporaryStructuredThreadOptions {
             kind: TemporaryThreadKind::Title,
