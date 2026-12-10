@@ -32,6 +32,9 @@ use codex_app_server_protocol::UserInput;
 use codex_protocol::ThreadId;
 use codex_protocol::models::MessagePhase;
 use codex_protocol::openai_models::ReasoningEffort;
+use pulldown_cmark::Event;
+use pulldown_cmark::Parser;
+use pulldown_cmark::TagEnd;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -546,6 +549,34 @@ async fn first_cloud_prompt(
         }
     }
     Err(color_eyre::eyre::eyre!("First Cloud prompt unavailable"))
+}
+
+fn fallback_thread_title(message: &str) -> Option<String> {
+    const MAX_CHARS: usize = 60;
+    const INPUT_CHAR_LIMIT: usize = 2_000;
+    let excerpt: String = message.trim().chars().take(INPUT_CHAR_LIMIT).collect();
+    let mut text = String::new();
+    for event in Parser::new(&excerpt) {
+        match event {
+            Event::Text(value) | Event::Code(value) => text.push_str(&value),
+            Event::SoftBreak
+            | Event::HardBreak
+            | Event::Rule
+            | Event::End(
+                TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::CodeBlock,
+            ) => text.push(' '),
+            _ => {}
+        }
+    }
+    let mut title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = title.char_indices().skip(MAX_CHARS - 1);
+    if let Some((end, _)) = chars.next()
+        && chars.next().is_some()
+    {
+        title.truncate(title[..end].trim_end().len());
+        title.push('…');
+    }
+    (!title.is_empty()).then_some(title)
 }
 
 /// Constrain generated metadata to one nonempty title within the display limit.
