@@ -30,7 +30,6 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
     app.bind_thread_view(Some(main_thread));
     let session = test_thread_session(main_thread, app.config.cwd.to_path_buf());
     app.chat_widget.handle_thread_session(session);
-    app.transcript_cells = vec![plain_line_cell("foreground transcript")];
 
     let mut widget = super::view_routing_tests::widget(&app, &mut tui);
     widget.handle_thread_session(test_thread_session(
@@ -42,9 +41,10 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
         .insert(side_thread, SideThreadState::new(main_thread));
     let key = app.thread_view_key(side_thread);
     app.insert_attached_widget(key, widget);
+    drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
+    app.transcript_cells = vec![plain_line_cell("foreground transcript")];
     app.thread_views.get_mut(key).unwrap().transcript_cells =
         vec![plain_line_cell("background history")];
-    drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
 
     let db = codex_state::StateRuntime::init(app.config.sqlite_config().clone(), "test".into())
         .await
@@ -123,7 +123,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
                 thread_id: side_thread.to_string(),
                 turn_id: "side-turn".into(),
                 item_id: "side-reasoning".into(),
-                delta: "Inspecting the retained projection route".into(),
+                delta: "Inspecting the retained view route".into(),
                 summary_index: 0,
             },
         ),
@@ -136,7 +136,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
                 "side-turn".into(),
                 ThreadItemPayload::Reasoning {
                     id: "side-reasoning".into(),
-                    summary: vec!["Inspecting the retained projection route".into()],
+                    summary: vec!["Inspecting the retained view route".into()],
                     content: Vec::new(),
                 },
                 None,
@@ -183,7 +183,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
         .join("\n");
     assert_eq!(
         reasoning
-            .matches("Inspecting the retained projection route")
+            .matches("Inspecting the retained view route")
             .count(),
         1,
         "{reasoning}"
