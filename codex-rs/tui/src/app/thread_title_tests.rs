@@ -4,6 +4,7 @@ use super::THREAD_TITLE_RECENT_MESSAGES;
 use super::parse_thread_title;
 use super::recent_conversation_messages;
 use super::recent_conversation_thread_title_prompt;
+use super::thread_title_prompt;
 use crate::app::session_lifecycle::ThreadAttachPresentation;
 use crate::app::test_support::make_test_app;
 use crate::app::thread_events::ThreadBufferedEvent;
@@ -113,7 +114,7 @@ async fn check_saved_cloud_title(on_admission: bool) -> color_eyre::Result<()> {
     let thread_id = ThreadId::new();
     let (client, mut commands, _server_events) =
         codex_app_server_client::CloudClient::channel(/*capacity*/ 1);
-    let server = crate::app_server_session::AppServerSession::new(
+    let mut app_server = crate::app_server_session::AppServerSession::new(
         crate::backend_id::BackendId::new(),
         codex_app_server_client::AppServerClient::Cloud(client),
         crate::app_server_session::ThreadParamsMode::Cloud,

@@ -131,11 +131,17 @@ pub(super) async fn try_submit_user_turn(
                 && let Some(fork_name) = app_server.side_chat_fork_names.remove(&thread_id)
                 && let Some(text) = super::thread_title::user_message_text(items)
             {
+                let title_input =
+                    if app_server.thread_params_mode() == crate::ThreadParamsMode::Cloud {
+                        text
+                    } else {
+                        super::thread_title::thread_title_prompt(&text)
+                    };
                 app.generate_thread_title(
                     app_server,
                     thread_id,
                     ThreadTitleDestination::Automatic,
-                    super::thread_title::thread_title_prompt(&text),
+                    title_input,
                     fork_name,
                 );
             } else if is_user_prompt
@@ -154,7 +160,7 @@ pub(super) async fn try_submit_user_turn(
                     app_server,
                     thread_id,
                     ThreadTitleDestination::Automatic,
-                    &text,
+                    text,
                     /*expected_name*/ None,
                 );
             }
