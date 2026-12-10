@@ -1882,6 +1882,7 @@ mod tests {
             usage_metadata: None,
             reasoning_removals: None,
             end_turn: Some(true),
+            engine_timing: None,
         })]);
         let error = collect_compaction_output(
             &sess,
