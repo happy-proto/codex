@@ -24,8 +24,11 @@ pub(crate) enum ScheduleCommand {
         #[command(flatten)]
         definition: DefinitionArgs,
     },
-    /// List schedules and their next occurrence.
+    /// List active schedules and their next occurrence.
     List {
+        /// Include schedules of every status.
+        #[arg(long)]
+        all: bool,
         /// Output JSON instead of YAML.
         #[arg(long)]
         json: bool,
@@ -140,7 +143,10 @@ pub(crate) async fn run(
     command: ScheduleCommand,
     endpoint: Option<RemoteAppServerEndpoint>,
 ) -> Result<()> {
-    let yaml = matches!(command, ScheduleCommand::List { json: false });
+    let (yaml, active_only) = match &command {
+        ScheduleCommand::List { all, json } => (!json, !all),
+        _ => (false, false),
+    };
     let remote = endpoint.is_some();
     let params = match command {
         ScheduleCommand::Add(definition) => ForkScheduleParams::Add {
@@ -191,7 +197,10 @@ pub(crate) async fn run(
         })
         .await;
     let _ = client.shutdown().await;
-    let result = result?;
+    let mut result = result?;
+    if active_only {
+        result.schedules.retain(|plan| plan.status == "active");
+    }
     if yaml {
         print!("{}", serde_yaml::to_string(&result)?);
     } else {

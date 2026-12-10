@@ -946,7 +946,7 @@ async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Resul
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        if args == ["list"] {
+        if args.first() == Some(&"list") && !args.contains(&"--json") {
             assert!(output.stdout.starts_with(b"schedules:"), "{output:?}");
             Ok(serde_yaml::from_slice(&output.stdout)?)
         } else {
@@ -1029,8 +1029,14 @@ async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Resul
     assert_eq!(run["status"], "completed", "{run:#}");
     let plans = schedule(&["list"])?;
     assert_eq!(plans, schedule(&["list", "--json"])?);
+    assert_eq!(plans["schedules"][0]["id"], id);
     assert_eq!(
-        plans["schedules"]
+        plans["schedules"].as_array().context("active plans")?.len(),
+        1
+    );
+    let all_plans = schedule(&["list", "--all"])?;
+    assert_eq!(
+        all_plans["schedules"]
             .as_array()
             .context("schedules")?
             .iter()
@@ -1071,7 +1077,7 @@ async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Resul
     schedule(&["run", id])?;
     let run = wait(id.to_string()).await?;
     assert_eq!(run["status"], "failed", "{run:#}");
-    let schedules = schedule(&["list", "--json"])?;
+    let schedules = schedule(&["list", "--all", "--json"])?;
     assert_eq!(
         schedules["schedules"]
             .as_array()
