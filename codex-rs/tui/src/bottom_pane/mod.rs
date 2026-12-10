@@ -2830,7 +2830,11 @@ impl BottomPane {
                 let running =
                     self.workspace_status.phase == workspace_status::WorkspacePhase::Working;
                 if running {
-                    let indicator = self.status.as_ref().unwrap_or(&self.workspace_indicator);
+                    let indicator = if options.passive {
+                        &self.workspace_indicator
+                    } else {
+                        self.status.as_ref().unwrap_or(&self.workspace_indicator)
+                    };
                     flex.push(
                         0,
                         RenderableItem::Owned(Box::new(indicator.compact_with_elapsed(
