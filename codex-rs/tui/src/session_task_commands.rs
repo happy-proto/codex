@@ -14,7 +14,9 @@ use codex_app_server_protocol::JSONRPCRequest;
 use codex_app_server_protocol::RequestId;
 use codex_app_server_protocol::SandboxPolicy;
 use codex_app_server_protocol::ThreadHistoryMode;
+use codex_app_server_protocol::ThreadReadResponse;
 use codex_app_server_protocol::ThreadStartParams;
+use codex_app_server_protocol::ThreadStatus;
 use codex_app_server_protocol::TurnEnvironmentParams;
 use codex_utils_home_dir::find_codex_home;
 use codex_utils_path_uri::LegacyAppPathString;
@@ -378,9 +380,20 @@ impl TaskClient<'_> {
                 let prompt =
                     prepare_delegated_prompt(&source, &prompt).map_err(|err| eyre!(err))?;
                 self.read(&source).await?;
-                resume_delegation_target(&self.handle(), &thread_id, /*config*/ None)
-                    .await
-                    .map_err(|err| eyre!(err))?;
+                let target =
+                    serde_json::from_value::<ThreadReadResponse>(self.read(&thread_id).await?)?
+                        .thread;
+                // A loaded thread can accept a turn before it has a rollout to resume.
+                if target.ephemeral
+                    || !matches!(
+                        target.status,
+                        ThreadStatus::Idle | ThreadStatus::Active { .. }
+                    )
+                {
+                    resume_delegation_target(&self.handle(), &thread_id, /*config*/ None)
+                        .await
+                        .map_err(|err| eyre!(err))?;
+                }
                 self.start_turn(
                     &thread_id,
                     "send_message_to_thread",
