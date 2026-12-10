@@ -489,36 +489,6 @@ impl BottomPane {
         self.request_redraw();
     }
 
-    /// Retain the real composer for the read-only half of a docked conversation.
-    /// The outgoing widget is about to be replaced; its input recovery state was saved already.
-    pub(crate) fn take_for_side(&mut self) -> Box<Self> {
-        self.composer.flush_pending_paste_burst();
-        let mut replacement = Self::new(BottomPaneParams {
-            app_event_tx: self.app_event_tx.clone(),
-            frame_requester: self.frame_requester.clone(),
-            has_input_focus: false,
-            enhanced_keys_supported: self.enhanced_keys_supported,
-            placeholder_text: String::new(),
-            disable_paste_burst: self.disable_paste_burst,
-            animations_enabled: self.animations_enabled,
-            effects: self.effects,
-            skills: None,
-        });
-        // Keep task presentation in the retained widget, while the real draft
-        // and its modal views move to the read-only pane.
-        replacement.is_task_running = self.is_task_running;
-        replacement.composer.set_task_running(self.is_task_running);
-        replacement.status = self.status.clone();
-        replacement.status_timer = self.status_timer.clone();
-        replacement.recent_generation_speed = self.recent_generation_speed.clone();
-        replacement.hook_status_message = self.hook_status_message.clone();
-        let mut parked = Box::new(std::mem::replace(self, replacement));
-        parked.has_input_focus = false;
-        parked.composer.set_has_focus(false);
-        parked.suspend_composer_sparkle();
-        parked
-    }
-
     pub(crate) fn set_workspace_status(&mut self, status: workspace_status::WorkspaceStatus) {
         if status.turn_id != self.workspace_status.turn_id
             || status.phase != workspace_status::WorkspacePhase::Completed
@@ -540,16 +510,6 @@ impl BottomPane {
         thread_id: codex_protocol::ThreadId,
     ) -> Option<crate::chatwidget::LiveGenerationSpeedTarget> {
         self.workspace_status.generation_speed_target(thread_id)
-    }
-
-    pub(crate) fn update_workspace_activity_from(&mut self, source: &Self) {
-        if let Some(status) = source.status_widget() {
-            self.workspace_indicator = status.clone();
-        } else {
-            self.workspace_indicator.update_header("Working".to_owned());
-        }
-        self.workspace_indicator
-            .set_recent_generation_speed(self.recent_generation_speed.clone());
     }
 
     /// The final separator already validates the stored throughput against this completion.
@@ -2871,11 +2831,7 @@ impl BottomPane {
                 let running =
                     self.workspace_status.phase == workspace_status::WorkspacePhase::Working;
                 if running {
-                    let indicator = if options.passive {
-                        &self.workspace_indicator
-                    } else {
-                        self.status.as_ref().unwrap_or(&self.workspace_indicator)
-                    };
+                    let indicator = self.status.as_ref().unwrap_or(&self.workspace_indicator);
                     flex.push(
                         0,
                         RenderableItem::Owned(Box::new(indicator.compact_with_elapsed(

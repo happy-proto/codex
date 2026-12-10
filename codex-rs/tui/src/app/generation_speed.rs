@@ -14,7 +14,8 @@ impl App {
             .map(|side| side.parent_thread_id)
             .or_else(|| self.side_thread_for_parent(active))?;
         self.view_for_thread(passive)?
-            .chat_widget.bottom_pane
+            .chat_widget
+            .bottom_pane
             .workspace_generation_speed_target(passive)
     }
 
@@ -30,10 +31,14 @@ impl App {
             .filter(|_| !self.app_server_target.uses_remote_workspace() && !self.reconnect.offline);
         let Some(state_db) = state_db else {
             self.chat_widget.set_live_generation_speed(None);
-            if let Some(thread_id) = self.passive_generation_speed_target().map(|target| target.thread_id)
+            if let Some(thread_id) = self
+                .passive_generation_speed_target()
+                .map(|target| target.thread_id)
                 && let Some(view) = self.view_for_thread_mut(thread_id)
             {
-                view.chat_widget.bottom_pane.set_recent_generation_speed(None);
+                view.chat_widget
+                    .bottom_pane
+                    .set_recent_generation_speed(None);
             }
             return;
         };
@@ -75,7 +80,9 @@ impl App {
         } else if self.passive_generation_speed_target().as_ref() == Some(&target)
             && let Some(view) = self.view_for_thread_mut(target.thread_id)
         {
-            view.chat_widget.bottom_pane.set_recent_generation_speed(speed);
+            view.chat_widget
+                .bottom_pane
+                .set_recent_generation_speed(speed);
         }
     }
 
@@ -84,22 +91,15 @@ impl App {
     }
 
     pub(super) async fn refresh_parked_generation_speeds(&mut self, thread_id: ThreadId) {
-        if !self.threads.side_companions.contains_key(&thread_id) {
+        let Some(key) = self.inactive_view_key(thread_id) else {
             return;
-        }
+        };
         let speeds = self.load_generation_speeds(thread_id).await;
-        if let Some(widget) = self
-            .threads
-            .side_companions
-            .get_mut(&thread_id)
-            .and_then(|companion| companion.projection.as_deref_mut())
-            .or_else(|| {
-                self.background_voice
-                    .as_deref_mut()
-                    .filter(|owner| owner.thread_id() == Some(thread_id))
-            })
+        if let Some(view) = self
+            .thread_views
+            .get_including_voice_mut(key, &mut self.background_voice)
         {
-            widget.generation_speeds = speeds;
+            view.chat_widget.generation_speeds = speeds;
         }
     }
 
