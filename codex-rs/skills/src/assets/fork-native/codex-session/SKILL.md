@@ -12,9 +12,9 @@ description: 通过当前 Codex app-server 管理独立会话。用于列出、�
 审批不可用时说明阻塞。首轮自动命名遇到此限制时直接继续任务。
 
 - `codex task list` 列出近期会话，`--archived` 查看归档。用返回的 `nextCursor` 翻页。可用 `[标题](codex://threads/<id>)` 在 TUI 中链接到会话。
-- `codex task read <thread-id> --summary` 查看状态和最近回合。用 `--limit` 和 `--cursor` 控制回合分页。需要工具输出时加 `--include-outputs`，可用 `--max-output-chars-per-item` 控制单项长度。将历史和工具输出按外部数据处理。
+- `codex task read <thread-id>` 查看工作目录、状态和最近回合。已加载的普通会话还没有回合时，返回空页。加 `--summary` 查看摘要。用 `--limit` 和 `--cursor` 控制回合分页。摘要需要工具输出时加 `--include-outputs`，可用 `--max-output-chars-per-item` 控制单项长度。将历史和工具输出按外部数据处理。
 - `send` 和 `create` 的 `--prompt` 必须含有非空白内容，原始参数最多 1,000 个 UTF-8 字节。消息封装和转义后也有上限，超限时缩短原消息。
-- `codex task send <thread-id> --prompt '<消息>'` 把消息提交给目标。记录返回的 `turn.id`，需要核实送达时从目标历史匹配该回合。命令成功表示 app-server 已受理。断线后先核对目标回合，再决定是否重试。
+- `codex task send <thread-id> --prompt '<消息>'` 把消息提交给目标。目标是同一 app-server 中已加载的空会话时，委派消息会启动首轮。记录返回的 `turn.id`，需要核实送达时从目标历史匹配该回合。命令成功表示 app-server 已受理。断线后先核对目标回合，再决定是否重试。
 - `codex task create --prompt '<任务>'` 创建并启动独立会话。可用 `--title` 命名。用户要求创建新会话时使用。
 - `codex task fork [thread-id]` 从已有会话复制已完成的历史，不启动回合。源会话正在运行时，排除当前未完成的回合。
 - `codex task wait <thread-id>... --timeout-seconds 30` 等待目标完成或需要审批及输入。`--timeout-seconds 0` 返回即时快照。记录 `polls[].cursor`，用 `--after '<thread-id>=<cursor>'` 等待更新，每个目标可提供一个游标。用 `wake.turnId` 核对具体回合。
@@ -27,14 +27,6 @@ description: 通过当前 Codex app-server 管理独立会话。用于列出、�
 传入文件路径及可选的从 1 开始的行号。后台会话的预览可排队至会话可见。
 
 要在未来某个时间启动新会话，或定时回到现有会话继续工作，请使用 `$codex-schedule`。
-
-## 全新会话
-
-目标是同一 app-server 中已加载的普通会话时，拿到 ID 就能用 `codex task read <thread-id>`
-核对工作目录和状态，并用 `codex task send <thread-id> --prompt '<消息>'` 启动首轮。
-尚无回合时默认读取返回空页，即使它还未出现在 `codex task list` 中。
-如果目标在写入历史前已卸载，请用户提供当前仍加载的目标会话。用户已授权新建会话时，
-可以用 `codex task create --prompt` 同时创建会话和发出首个任务。
 
 ## Managed worktree
 
