@@ -337,6 +337,7 @@ jobs:
           ../scripts/fork/cargo-observed.sh test --release --timings --target x86_64-unknown-linux-gnu -p codex-tui --lib open_in_codex_reveals_a_file_when_the_calling_thread_returns -- --test-threads=1
           ../scripts/fork/cargo-observed.sh test --release --timings --target x86_64-unknown-linux-gnu -p codex-tui --lib managed_worktree_tools -- --test-threads=1
           ../scripts/fork/cargo-observed.sh test --release --timings --target x86_64-unknown-linux-gnu -p codex-cli --test app_server_daemon task_worktrees_survive_cli_disconnect_on_shared_daemon
+          ../scripts/fork/cargo-observed.sh test --release --timings --target x86_64-unknown-linux-gnu -p codex-cli --test app_server_daemon task_read_and_send_to_an_empty_thread_by_id
       - name: 验证常驻调度器与会话触发
         if: ${{ matrix.profile == 'release' && !inputs.tui_test_filter && !inputs.core_test_filter }}
         working-directory: codex-rs
@@ -403,6 +404,7 @@ jobs:
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-skills-extension --lib names_only_catalog_preserves_bundled_schedule_trigger
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-core --lib config::fork_automation
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-app-server --test all skills_list_runtime_enable_refreshes_fork_system_skill_cache
+          ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-app-server --test all thread_turns_list_returns_empty_page_for_unmaterialized_loaded_thread
       - name: 构建 core 集成测试所需的 code mode host
         if: ${{ matrix.profile == 'ci-test' }}
         working-directory: codex-rs
