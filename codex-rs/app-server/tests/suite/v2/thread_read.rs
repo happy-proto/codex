@@ -1854,7 +1854,7 @@ async fn thread_read_include_turns_rejects_unmaterialized_loaded_thread() -> Res
 }
 
 #[tokio::test]
-async fn thread_turns_list_rejects_unmaterialized_loaded_thread() -> Result<()> {
+async fn thread_turns_list_returns_empty_page_for_unmaterialized_loaded_thread() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     MockResponsesConfig::new(&server.uri()).write(codex_home.path())?;
@@ -1887,19 +1887,14 @@ async fn thread_turns_list_rejects_unmaterialized_loaded_thread() -> Result<()> 
             items_view: None,
         })
         .await?;
-    let read_err: JSONRPCError = timeout(
-        DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_error_message(RequestId::Integer(read_id)),
-    )
-    .await??;
-
+    let page: codex_app_server_protocol::ThreadTurnsListResponse =
+        timeout(DEFAULT_READ_TIMEOUT, mcp.read_response(read_id)).await??;
+    assert!(page.data.is_empty());
+    assert_eq!(page.next_cursor, None);
+    assert_eq!(page.backwards_cursor, None);
     assert!(
-        read_err
-            .error
-            .message
-            .contains("thread/turns/list is unavailable before first user message"),
-        "unexpected error: {}",
-        read_err.error.message
+        !thread_path.exists(),
+        "reading turns should leave the rollout unmaterialized"
     );
 
     Ok(())
