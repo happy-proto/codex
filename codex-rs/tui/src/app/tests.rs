@@ -80,10 +80,10 @@ mod unavailable_commands;
 #[path = "tests/view_routing_tests.rs"]
 mod view_routing_tests;
 pub(super) use view_routing_tests::make_routed_test_app;
-#[path = "tests/side_projection_tests.rs"]
-mod side_projection_tests;
 #[path = "tests/workspace_tests.rs"]
 mod workspace_tests;
+#[path = "tests/workspace_view_tests.rs"]
+mod workspace_view_tests;
 
 #[path = "tests/backend_sessions_tests.rs"]
 mod backend_sessions;

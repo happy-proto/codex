@@ -9,9 +9,7 @@ use super::thread_views::ThreadView;
 use crate::bottom_pane::CommandPopupPlacement;
 use crate::bottom_pane::ComposerGap;
 use crate::bottom_pane::ComposerRenderOptions;
-use crate::bottom_pane::StatusLineFocus;
 use crate::custom_terminal::Frame;
-use crate::tui::FrameRequester;
 use crate::legacy_core::config::edit::ConfigEdit;
 use crate::legacy_core::config::edit::ConfigEditsBuilder;
 use crate::local_settings::LocalSettings;
@@ -586,29 +584,18 @@ impl SidePaneLayout {
         peer.resize_owned_conversation(area.width);
         peer.sync_owned_transcript(area.width, settings, keymap);
         let completion = peer.transcript_cells.last().and_then(|cell| {
-            cell.as_any().downcast_ref::<crate::history_cell::FinalMessageSeparator>()
+            cell.as_any()
+                .downcast_ref::<crate::history_cell::FinalMessageSeparator>()
         });
-<<<<<<< HEAD
         let widget = &mut peer.chat_widget;
-        let hide_completion = widget.set_workspace_completion(completion, peer.transcript_view.has_completion_disclosure(&peer.transcript_cells)) && !watch_only;
+        let hide_completion = widget.set_workspace_completion(
+            completion,
+            peer.transcript_view
+                .has_completion_disclosure(&peer.transcript_cells),
+        ) && !watch_only;
         let view = &mut peer.transcript_view;
         view.set_workspace_completion(&peer.transcript_cells, hide_completion);
 
-=======
-        if completion.is_some() {
-            companion.view.sync_turn_details(
-                &companion.cells,
-                settings.tui.collapse_turn_details,
-                /*active*/ None,
-            );
-        }
-        let has_disclosure = companion.view.has_completion_disclosure(&companion.cells);
-        let hide_completion =
-            bottom.set_workspace_completion(completion, has_disclosure) && !watch_only;
-        companion
-            .view
-            .set_workspace_completion(&companion.cells, hide_completion);
->>>>>>> 4e0ee62c (fix(tui): retain committed activity during pane handoff)
         let gap = ComposerGap::default();
         let bottom = widget.bottom_pane.parked_renderable(ComposerRenderOptions {
             shared_footer: Some(Rect::default()),
@@ -619,14 +606,28 @@ impl SidePaneLayout {
             command_popup_placement: CommandPopupPlacement::Hidden,
             ..Default::default()
         });
-        let bottom_height = if watch_only { 0 } else { bottom.desired_height(area.width).min(area.height) };
-        let transcript = Rect { height: area.height - bottom_height, ..area };
+        let bottom_height = if watch_only {
+            0
+        } else {
+            bottom.desired_height(area.width).min(area.height)
+        };
+        let transcript = Rect {
+            height: area.height - bottom_height,
+            ..area
+        };
         crate::markdown_render::preferences::with_visible_local_paths(|| {
             view.render_passive(transcript, frame.buffer, &peer.transcript_cells);
         });
         frame.image_placements.extend(view.image_placements());
         if bottom_height > 0 {
-            bottom.render(Rect { y: transcript.bottom(), height: bottom_height, ..area }, frame.buffer);
+            bottom.render(
+                Rect {
+                    y: transcript.bottom(),
+                    height: bottom_height,
+                    ..area
+                },
+                frame.buffer,
+            );
         }
         if widget.is_agent_turn_running() {
             frames.schedule_frame_in(Duration::from_secs(1));
