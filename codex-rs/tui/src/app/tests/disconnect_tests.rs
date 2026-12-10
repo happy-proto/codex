@@ -733,7 +733,7 @@ async fn reconnect_rechecks_managed_statusline_before_resuming_a_saved_provider(
             &mut session,
             &mut events,
             connected,
-            CODEX_CLI_VERSION,
+            cli_version(),
         ))
         .await?;
         assert!(app.chat_widget.configured_statusline_provider().is_some());
