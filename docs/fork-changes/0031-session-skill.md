@@ -18,8 +18,9 @@ app-server RPC 执行，TUI 可以独立退出或重新连接。
 也支持显式选择 `--remote`。每条命令复用一条连接，不启动另一个 app-server。
 受限 shell 连接受保护 socket 时沿用现有命令审批流程。
 跨会话发送沿用上游 TUI MCP 的目标恢复和历史兼容重试，再提交带来源的回合，
-返回服务端受理的回合 ID。会话首次写入前可能无法读取历史或恢复，内置 skill 说明
-何时重试以及何时在已获授权的情况下创建新会话。发送和创建复用上游的提示词长度校验。
+返回服务端受理的回合 ID。同一 app-server 中已加载的普通会话可凭 ID 读取并接收首条委派。
+回合查询通过本地 writer 确认 rollout 尚未写入时返回空页，沿用当前回合快照和分页逻辑。
+读取不触发写入，列表仍按原有条件从存储查询。发送和创建复用上游的提示词长度校验。
 创建会话继承源会话的权限配置和审批策略。目标审批由 app-server 处理。
 连接丢失后先检查目标回合再决定是否重试。摘要读取与等待复用 TUI 任务工具的
 分页、输出边界、状态判断和游标。Fork 复用任务工具的历史读取和回退逻辑，
@@ -31,6 +32,7 @@ app-server RPC 执行，TUI 可以独立退出或重新连接。
 
 - [内置 skill](../../codex-rs/skills/src/assets/fork-native/codex-session/SKILL.md)
 - [CLI 操作实现](../../codex-rs/tui/src/session_task_commands.rs)
+- [app-server 回合查询](../../codex-rs/app-server/src/request_processors/thread_processor.rs)
 - [旧 transport 开关](../../codex-rs/tui/src/app/startup.rs)
 - [上游同步检查](../../.agents/skills/codex-upstream-sync/references/upstream-sync.md#内置会话管理-skill-的发布门槛)
 
@@ -38,6 +40,8 @@ app-server RPC 执行，TUI 可以独立退出或重新连接。
 `codex task send` 发送并读取目标回合，检查回合内容及来源，并核对
 CLI 未创建 MCP 注册或其它 app-server 实例。等待和读回均使用同一 daemon。
 CI 还验证两种 worktree 创建命令的参数，以及实际 checkout、任务附件登记、权限与重新连接后的读取。
+空会话回归测试验证默认读取返回工作目录和空页，随后委派启动首轮，模拟模型收到消息及来源，
+并用默认读取匹配已完成的回合和回复。app-server 测试验证空页读取不会提前写入 rollout。
 
 TUI 文件预览集成测试在任务工具关闭时验证模型调用、调用会话路由、
 后台排队和读取权限。
