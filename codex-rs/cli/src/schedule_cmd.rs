@@ -25,7 +25,11 @@ pub(crate) enum ScheduleCommand {
         definition: DefinitionArgs,
     },
     /// List schedules and their next occurrence.
-    List,
+    List {
+        /// Output JSON instead of YAML.
+        #[arg(long)]
+        json: bool,
+    },
     /// Pause future occurrences and clear queued runs.
     Pause { id: String },
     /// Resume the schedule.
@@ -135,7 +139,8 @@ impl DefinitionArgs {
 pub(crate) async fn run(
     command: ScheduleCommand,
     endpoint: Option<RemoteAppServerEndpoint>,
-) -> Result<ForkScheduleResponse> {
+) -> Result<()> {
+    let yaml = matches!(command, ScheduleCommand::List { json: false });
     let remote = endpoint.is_some();
     let params = match command {
         ScheduleCommand::Add(definition) => ForkScheduleParams::Add {
@@ -145,7 +150,7 @@ pub(crate) async fn run(
             id,
             definition: definition.resolve(remote)?,
         },
-        ScheduleCommand::List => ForkScheduleParams::List,
+        ScheduleCommand::List { .. } => ForkScheduleParams::List,
         ScheduleCommand::Pause { id } => ForkScheduleParams::Pause { id },
         ScheduleCommand::Resume { id } => ForkScheduleParams::Resume { id },
         ScheduleCommand::Cancel { id } => ForkScheduleParams::Cancel { id },
@@ -180,11 +185,17 @@ pub(crate) async fn run(
     let connection = RemoteAppServerClient::connect(args).await;
     let client = connection.context("could not reach the selected app-server daemon")?;
     let result = client
-        .request_typed(ClientRequest::ForkSchedule {
+        .request_typed::<ForkScheduleResponse>(ClientRequest::ForkSchedule {
             request_id: RequestId::Integer(1),
             params,
         })
         .await;
     let _ = client.shutdown().await;
-    Ok(result?)
+    let result = result?;
+    if yaml {
+        print!("{}", serde_yaml::to_string(&result)?);
+    } else {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    }
+    Ok(())
 }

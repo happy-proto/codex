@@ -946,7 +946,12 @@ async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Resul
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        Ok(serde_json::from_slice(&output.stdout)?)
+        if args == ["list"] {
+            assert!(output.stdout.starts_with(b"schedules:"), "{output:?}");
+            Ok(serde_yaml::from_slice(&output.stdout)?)
+        } else {
+            Ok(serde_json::from_slice(&output.stdout)?)
+        }
     };
     let wait = |schedule_id: String| async move {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
@@ -1023,6 +1028,7 @@ async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Resul
     let run = wait(stop_id.to_string()).await?;
     assert_eq!(run["status"], "completed", "{run:#}");
     let plans = schedule(&["list"])?;
+    assert_eq!(plans, schedule(&["list", "--json"])?);
     assert_eq!(
         plans["schedules"]
             .as_array()
@@ -1065,7 +1071,7 @@ async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Resul
     schedule(&["run", id])?;
     let run = wait(id.to_string()).await?;
     assert_eq!(run["status"], "failed", "{run:#}");
-    let schedules = schedule(&["list"])?;
+    let schedules = schedule(&["list", "--json"])?;
     assert_eq!(
         schedules["schedules"]
             .as_array()

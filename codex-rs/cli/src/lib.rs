@@ -1848,8 +1848,7 @@ async fn dispatch_cli(
                 anyhow::bail!("codex schedule requires a managed app-server daemon");
             }
             let endpoint = resolve_remote_endpoint(root_remote, root_remote_auth_token_env)?;
-            let result = schedule_cmd::run(command, endpoint).await?;
-            println!("{}", serde_json::to_string_pretty(&result)?);
+            schedule_cmd::run(command, endpoint).await?;
         }
         Some(Subcommand::Task(command)) => {
             if interactive.no_daemon {
