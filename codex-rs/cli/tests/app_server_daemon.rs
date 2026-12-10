@@ -781,6 +781,122 @@ async fn task_worktrees_survive_cli_disconnect_on_shared_daemon() -> Result<()> 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_read_and_send_to_an_empty_thread_by_id() -> Result<()> {
+    use codex_app_server_client::RemoteAppServerClient;
+    use codex_app_server_client::RemoteAppServerConnectArgs;
+    use codex_app_server_client::RemoteAppServerEndpoint;
+    use codex_app_server_protocol::ClientRequest;
+    use codex_app_server_protocol::RequestId;
+    use codex_app_server_protocol::ThreadHistoryMode;
+    use codex_app_server_protocol::ThreadSource;
+    use codex_app_server_protocol::ThreadStartParams;
+    use codex_app_server_protocol::ThreadStartResponse;
+    use serde_json::json;
+
+    let daemon = TestDaemon::new()?;
+    let model = app_test_support::create_mock_responses_server_repeating_assistant("Ready").await;
+    app_test_support::MockResponsesConfig::new(&model.uri()).write(daemon.home.path())?;
+    let source_cwd = daemon.home.path().canonicalize()?;
+    let target_cwd = source_cwd.join("delegation-target");
+    std::fs::create_dir(&target_cwd)?;
+    daemon.lifecycle("start")?;
+
+    let socket_path = codex_app_server_client::app_server_control_socket_path(daemon.home.path())?;
+    let client = RemoteAppServerClient::connect(RemoteAppServerConnectArgs {
+        endpoint: RemoteAppServerEndpoint::UnixSocket { socket_path },
+        client_name: "codex-tui".to_owned(),
+        client_version: "0.0.0".to_owned(),
+        required_human_approval: false,
+        experimental_api: true,
+        mcp_server_openai_form_elicitation: false,
+        opt_out_notification_methods: Vec::new(),
+        channel_capacity: 64,
+    })
+    .await?;
+    let start = |request_id, cwd: &std::path::Path| {
+        client.request_typed::<ThreadStartResponse>(ClientRequest::ThreadStart {
+            request_id: RequestId::Integer(request_id),
+            params: ThreadStartParams {
+                cwd: Some(cwd.to_string_lossy().into_owned()),
+                environments: Some(
+                    serde_json::from_value(json!([{"environmentId": "local", "cwd": cwd}]))
+                        .expect("local environment"),
+                ),
+                history_mode: Some(ThreadHistoryMode::Paginated),
+                thread_source: Some(ThreadSource::User),
+                ..Default::default()
+            },
+        })
+    };
+    let source = start(1, &source_cwd).await?.thread;
+    let target = start(2, &target_cwd).await?.thread;
+    let rollout_path = target.path.context("target rollout path")?;
+    assert!(!rollout_path.exists());
+
+    let task = |args: &[&str]| -> Result<Value> {
+        let output = daemon
+            .command()
+            .env("CODEX_THREAD_ID", &source.id)
+            .current_dir(&source_cwd)
+            .arg("task")
+            .args(args)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+
+    let target_id = target.id.as_str();
+    let empty = task(&["read", target_id])?;
+    assert_eq!(empty["thread"]["id"], target_id);
+    assert_eq!(empty["thread"]["cwd"], json!(target_cwd));
+    assert_eq!(empty["turnsPage"]["data"], json!([]));
+    assert_eq!(empty["turnsPage"]["nextCursor"], Value::Null);
+    assert!(!rollout_path.exists());
+
+    let prompt = "Signal Ready from the new workspace";
+    let sent = task(&["send", target_id, "--prompt", prompt])?;
+    assert_eq!(sent["threadId"], target_id);
+    let turn_id = sent["turn"]["id"].as_str().context("delegated turn ID")?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let read = task(&["read", target_id])?;
+        let turn = &read["turnsPage"]["data"][0];
+        if turn["id"] == turn_id && turn["status"] != "inProgress" {
+            assert_eq!(turn["status"], "completed", "{turn:#}");
+            let items = turn["items"].as_array().context("completed turn items")?;
+            assert!(
+                items
+                    .iter()
+                    .any(|item| item["type"] == "agentMessage" && item["text"] == "Ready"),
+                "{turn:#}"
+            );
+            break;
+        }
+        ensure!(Instant::now() < deadline, "{read:#}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let expected_output = format!(
+        "<codex_delegation>\n  <source_thread_id>{}</source_thread_id>\n  <input>{prompt}</input>\n</codex_delegation>",
+        source.id
+    );
+    let requests = core_test_support::responses::received_responses_requests(&model).await;
+    assert!(requests.iter().any(|request| {
+        request
+            .inputs_of_type("function_call_output")
+            .iter()
+            .any(|item| {
+                item["name"] == "send_message_to_thread" && item["output"] == expected_output
+            })
+    }));
+    client.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Result<()> {
     let daemon = TestDaemon::new()?;
     let responses = app_test_support::create_mock_responses_server_repeating_assistant(

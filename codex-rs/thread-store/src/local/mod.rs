@@ -382,6 +382,13 @@ impl LocalThreadStore {
         live_writer::rollout_path(self, thread_id).await
     }
 
+    /// Checks the live writer for a rollout that has yet to be created.
+    pub async fn has_unmaterialized_rollout(&self, thread_id: ThreadId) -> bool {
+        live_writer::unpersisted_session_meta(self, thread_id)
+            .await
+            .is_some()
+    }
+
     /// Select only materialized rollout inputs without creating a file for untouched threads.
     pub(crate) async fn feedback_rollout_path(
         &self,

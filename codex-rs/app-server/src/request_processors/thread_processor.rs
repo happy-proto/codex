@@ -4140,6 +4140,15 @@ impl ThreadRequestProcessor {
             ));
         }
 
+        if let Some(local_store) = self
+            .thread_store
+            .as_any()
+            .downcast_ref::<LocalThreadStore>()
+            && local_store.has_unmaterialized_rollout(thread_id).await
+        {
+            return Ok(Vec::new());
+        }
+
         thread
             .load_history(/*include_archived*/ true)
             .await
