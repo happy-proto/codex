@@ -3,8 +3,8 @@ use crate::app_server_session::request_thread_start_with_history_fallback;
 use crate::dynamic_tools::prepare_delegated_prompt;
 use crate::dynamic_tools::resume_delegation_target;
 use crate::dynamic_tools::same_thread_id;
-use crate::legacy_core::config::ConfigBuilder;
 use crate::managed_worktree_tools::ManagedWorktreeTools;
+use crate::worktree_startup::WorktreeSourceConfig;
 use codex_app_server_client::AppServerRequestHandle;
 use codex_app_server_client::RemoteAppServerClient;
 use codex_app_server_client::RemoteAppServerConnectArgs;
@@ -180,11 +180,7 @@ impl TaskClient<'_> {
         if !self.local_daemon {
             return Err(eyre!("managed worktrees require the local app-server"));
         }
-        let config = ConfigBuilder::default()
-            .codex_home(find_codex_home()?.to_path_buf())
-            .build()
-            .await?;
-        ManagedWorktreeTools::new(&config)
+        ManagedWorktreeTools::for_home(find_codex_home()?, Default::default())
             .await
             .map_err(|error| eyre!("{error:#}"))
     }
@@ -205,17 +201,19 @@ impl TaskClient<'_> {
             .filter(|entry| entry.is_object())
         {
             // Use the app-server's effective project trust as well as the local configuration.
-            ManagedWorktreeTools::ensure_trusted(
-                ConfigBuilder::default()
-                    .codex_home(find_codex_home()?.to_path_buf())
-                    .cli_overrides(vec![(
-                        "projects".to_owned(),
-                        toml::Value::try_from(projects.clone())?,
-                    )]),
-                &cwd,
-            )
-            .await
-            .map_err(|error| eyre!("{error}"))?;
+            let source = WorktreeSourceConfig {
+                cli_overrides: vec![(
+                    "projects".to_owned(),
+                    toml::Value::try_from(projects.clone())?,
+                )],
+                options: Default::default(),
+            };
+            if source
+                .source_is_untrusted(&find_codex_home()?, &cwd)
+                .await?
+            {
+                return Err(eyre!("Source project is explicitly untrusted"));
+            }
         }
         let checkout = service
             .allocate(cwd, revision)

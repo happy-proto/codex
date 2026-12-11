@@ -29,6 +29,8 @@ app-server RPC 执行，TUI 可以独立退出或重新连接。
 `codex task worktree-create` 为当前会话创建并登记 checkout，使用命令执行器跟踪运行状态。
 `codex task create --worktree` 创建 checkout 后在其中启动独立会话，并绑定其 worktree 附件。
 两条路径均返回可用路径或登记失败时的恢复信息。
+创建前用与 TUI 相同的分层项目配置检查来源信任，并核对 daemon 的有效项目配置。
+信任检查独立于执行权限解析，避免 CLI 因只能由 daemon 解析的权限配置而拒绝受信任的来源。
 
 - [内置 skill](../../codex-rs/skills/src/assets/fork-native/codex-session/SKILL.md)
 - [CLI 操作实现](../../codex-rs/tui/src/session_task_commands.rs)
