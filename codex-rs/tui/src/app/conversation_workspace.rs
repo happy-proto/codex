@@ -92,7 +92,7 @@ impl DraftCommandCenter {
         self.view.render(center, frame.buffer);
         super::side_pane::paint_divider(
             frame,
-            center.right(),
+            Rect::new(center.right(), center.y, 1, center.height),
             /*drag*/ None,
             /*highlight_divider*/ false,
         );
