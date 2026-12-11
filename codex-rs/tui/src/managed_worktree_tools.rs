@@ -77,8 +77,15 @@ impl ManagedWorktreeTools {
             !config.active_project.is_untrusted(),
             "Worktree tools require a trusted source project"
         );
+        Self::for_home(config.codex_home.clone(), source_config).await
+    }
+
+    pub(crate) async fn for_home(
+        codex_home: AbsolutePathBuf,
+        source_config: WorktreeSourceConfig,
+    ) -> anyhow::Result<Self> {
         let host = crate::legacy_core::config::load_config_toml_with_layer_stack(
-            &config.codex_home,
+            &codex_home,
             /*cwd*/ None,
             Vec::new(),
             codex_config::ConfigLoadOptions::default(),
@@ -86,10 +93,10 @@ impl ManagedWorktreeTools {
         .await?;
         Ok(Self {
             manager: WorktreeManager::new(WorktreeSettings::for_cli(
-                &config.codex_home,
+                &codex_home,
                 host.config_toml.desktop.as_ref(),
             )?),
-            codex_home: config.codex_home.clone(),
+            codex_home,
             source_config,
             operations: Arc::default(),
         })
@@ -161,10 +168,7 @@ impl ManagedWorktreeTools {
         Ok(source_cwd)
     }
 
-    pub(crate) async fn ensure_trusted(
-        &self,
-        cwd: &std::path::Path,
-    ) -> Result<(), String> {
+    async fn ensure_trusted(&self, cwd: &std::path::Path) -> Result<(), String> {
         if self
             .source_config
             .clone()
