@@ -174,6 +174,9 @@ class TerminalCwdTests(unittest.TestCase):
             home, saved, launch = root / "home", root / "中文 session", root / "launch"
             for directory in (home, saved, launch):
                 directory.mkdir()
+            # 切入子目录，避免向上切换时扩大工作区的可写范围。
+            destination = saved / "child"
+            destination.mkdir()
             (home / "config.toml").write_text(
                 'model = "gpt-6-sol"\nmodel_provider = "test"\n'
                 "analytics.enabled = false\nfeatures.daemon_auto_start = false\n"
@@ -234,9 +237,9 @@ class TerminalCwdTests(unittest.TestCase):
                     )
                 )
                 changing.wait_for(lambda: b"Worked for" in changing.output)
-                os.write(changing.master, b"/cd ..\r")
+                os.write(changing.master, b"/cd child\r")
                 changing.wait_for(lambda: len(changing.uris()) == 2)
-                self.assert_local_cwd(changing, root)
+                self.assert_local_cwd(changing, destination)
                 os.write(changing.master, b"/quit\r")
                 changing.wait_for(lambda: len(changing.uris()) == 3)
                 self.assert_local_cwd(changing, launch)
