@@ -26,8 +26,8 @@ hardened runtime 签名并保留上游 entitlements。打包前检查 ARM64 架�
 签名后计算归档摘要；Linux 包在 CI 执行运行与安装契约验收。
 macOS 包的真实运行验收使用目标系统，不能以 Linux 静态校验替代；工具链和 SDK 更新后
 需验证 CLI、code-mode host、app-server、V8 工具调用和终端会话行为。
-直接运行 Cargo 的测试 job 使用上游 package builder 的 V8 resolver 配置并校验
-Codex 发布的 V8 archive 与 binding；包构建由上游 package builder 完成相同配置，
+测试与平台包构建均通过 scripts/fork/setup-bazel.sh 校验并安装 Bazelisk，
+复用上游 cargo_v8_env 按目标平台构建配套的沙箱 V8 静态库和 Rust 绑定，
 不能依赖 rusty_v8 默认的 denoland 下载地址。
 Linux 测试 runner 安装系统 bubblewrap，并按上游 CI 配置非特权 user namespace；
 测试开始前验证沙箱可启动，确保受限文件写入测试不会因缺少运行依赖而失败。

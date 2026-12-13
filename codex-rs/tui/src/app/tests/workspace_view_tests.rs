@@ -26,7 +26,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
         Box::pin(super::view_routing_tests::live_app()).await?;
     let main_thread = ThreadId::new();
     let side_thread = ThreadId::new();
-    app.primary_thread_id = Some(main_thread);
+    app.bind_task_root(main_thread);
     app.bind_thread_view(Some(main_thread));
     let session = test_thread_session(main_thread, app.config.cwd.to_path_buf());
     app.chat_widget.handle_thread_session(session);

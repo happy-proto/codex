@@ -20,7 +20,7 @@ async fn pair() -> Result<(Box<App>, tui::Tui, ThreadId, ThreadId)> {
     tui.set_owned_screen(true)?;
     let main = ThreadId::new();
     let side = ThreadId::new();
-    app.primary_thread_id = Some(main);
+    app.bind_task_root(main);
     app.threads
         .side_threads
         .insert(side, SideThreadState::new(main));
