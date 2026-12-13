@@ -17,6 +17,7 @@
 
 - [编码与输出](../../codex-rs/tui/src/terminal_working_directory.rs)、[ChatWidget 生命周期](../../codex-rs/tui/src/chatwidget/working_directory.rs)。
 - [产物 PTY 验收](../../scripts/fork/test_terminal_cwd.py)：真实 CLI 启动、resume、`/cd` 和退出。
+  切换目标选用当前工作区的子目录，避免父目录扩大可写范围而触发权限保护。
 
 验收的模型 mock 仅绑定 IPv4 回环地址，初始化时直接记录字面地址和实际端口，
 不执行 `HTTPServer` 默认的反向 DNS 查询，避免 CI resolver 等待混入 CLI 启动耗时。
