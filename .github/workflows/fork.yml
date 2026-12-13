@@ -162,6 +162,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libcap-dev libasound2-dev clang libclang-dev llvm
+      - name: 安装 Bazelisk
+        run: sh scripts/fork/setup-bazel.sh
       - name: 构建、验证并归档平台包
         id: package
         env:
@@ -280,6 +282,8 @@ jobs:
           cache-bin: false
           shared-key: fork-build-linux-v1-downloads
           save-if: false
+      - name: 安装 Bazelisk
+        run: sh scripts/fork/setup-bazel.sh
       - name: 配置并校验测试所需的 V8 产物
         env:
           CODEX_REPO_ROOT: ${{ github.workspace }}
@@ -287,10 +291,9 @@ jobs:
           PYTHONPATH=scripts python3 - <<'PY'
           import os
           from pathlib import Path
-          from codex_package.targets import TARGET_SPECS
-          from codex_package.v8 import resolve_codex_v8_cargo_env
+          from codex_package.v8 import cargo_v8_env
 
-          env = resolve_codex_v8_cargo_env(TARGET_SPECS["x86_64-unknown-linux-gnu"])
+          env = cargo_v8_env("x86_64-unknown-linux-gnu")
           with Path(os.environ["GITHUB_ENV"]).open("a") as output:
               for name, value in env.items():
                   output.write(f"{name}={value}\n")

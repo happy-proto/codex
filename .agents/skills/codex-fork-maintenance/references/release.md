@@ -35,7 +35,7 @@ Linux 构建与测试共用 `SCCACHE_GHA_VERSION=fork-v1` 命名空间，
 由 sccache 按编译器及编译输入区分缓存，允许相同输入复用，不再为每个 job 导出独立闭包。
 仅默认分支使用 `READ_WRITE`；其它分支设置 `SCCACHE_GHA_RW_MODE=READ_ONLY`。
 Linux 的 Cargo registry 和 Git 依赖下载继续由独立 rust-cache 保存，关闭 target 和 bin 缓存。
-V8、rg 继续由上游下载器校验和获取，不额外缓存下载资源。
+V8 由上游 Bazel 目标构建，rg 由上游下载器校验和获取。
 链接、bin、proc-macro 等不受 sccache Rust 缓存支持的请求仍正常编译；
 不能将这些请求算作可缓存任务的 miss，具体限制见 [sccache Rust 文档](https://github.com/mozilla/sccache/blob/main/docs/Rust.md)。
 构建与测试将 sccache JSON 保存到 `fork-*-diagnostics-*` artifact，核对 hits、misses、
