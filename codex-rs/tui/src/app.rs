@@ -584,9 +584,9 @@ fn resumable_thread(
 }
 
 impl App {
-    fn program_resume_target(&self) -> Option<crate::program_resume::Target> {
-        let session = self.primary_session_configured.as_ref()?;
-        if self.primary_thread_id != Some(session.thread_id)
+    async fn program_resume_target(&self) -> Option<crate::program_resume::Target> {
+        let session = self.root_session().await?;
+        if self.root_thread_id() != Some(session.thread_id)
             || session.read_only_history
             || self
                 .threads
@@ -1402,7 +1402,7 @@ impl App {
             if let Some(current) = side_pane::layout(self, tui, size.into())
                 && current.passive_thread == painted.passive_thread
                 && let Some(peer) = self.current_displayed_thread_id()
-                && painted.passive.union(painted.focused) == self.workspace_chat_area(size.into())
+                && painted == &current
             {
                 let painted_area = painted.passive;
                 if self.transcript_link_at(*press).is_some() {
