@@ -4001,7 +4001,9 @@ async fn pre_sampling_compact_advised_errors_fall_back_then_retry_on_selected_mo
             .expect(4) // Startup prewarm, first attempt and two retries.
             .mount(&server)
             .await;
-        responses[1] = overload.clone().insert_header("Retry-After", "30");
+        responses[1] = wiremock::ResponseTemplate::new(503)
+            .insert_header("Retry-After", "30")
+            .set_body_json(json!({ "error": { "code": "server_is_overloaded" } }));
     }
     responses.extend(vec![failure; selected_model_failures]);
     if selected_model_failures < 3 {
