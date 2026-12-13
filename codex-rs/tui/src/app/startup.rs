@@ -722,6 +722,7 @@ impl App {
                     },
                 },
                 local_settings.workspace_enabled(&config),
+                config.features.enabled(Feature::TuiTaskMcp),
                 saved_openings
                     .tx
                     .for_connection(app_server.backend_id(), initial_generation),
@@ -729,7 +730,7 @@ impl App {
             )
             .await
         {
-            tracing::warn!(%error, "TUI task delegation is unavailable without its MCP server");
+            tracing::warn!(%error, "TUI MCP tools are unavailable");
         }
         let mut provider_writes = HashMap::new();
         let model_catalog = Arc::new(
@@ -1246,7 +1247,7 @@ See the Codex keymap documentation for supported actions and examples."
         });
         let runtime_keymap = startup_try!(runtime_keymap);
         #[cfg(not(debug_assertions))]
-        let upgrade_version = crate::updates::get_upgrade_version(&config);
+        crate::updates::start_update_check(&config, app_event_tx.clone());
 
         let agents_overview =
             agents_overview::AgentsOverviewState::new(local_settings.tui.agents_overview_grouping);
@@ -1359,6 +1360,7 @@ See the Codex keymap documentation for supported actions and examples."
             account_email_request_id: None,
             rate_limit_hard_stop_generation: 0,
             rate_limit_refresh_state: Default::default(),
+            thread_name_refresh: Default::default(),
             pending_mcp_login_start: None,
             active_mcp_login_ids: HashMap::new(),
             pending_plugin_enabled_writes: HashMap::new(),
@@ -1545,29 +1547,10 @@ See the Codex keymap documentation for supported actions and examples."
         let mut cloud_environment_picker: Option<
             futures::future::LocalBoxFuture<'static, crate::bottom_pane::SelectionViewParams>,
         > = None;
+        let mut generation_speed_poll = tokio::time::interval(Duration::from_secs(1));
+        generation_speed_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut waiting_for_initial_session_configured = wait_for_initial_session_configured;
         let mut waiting_for_initial_session_header = true;
-
-        #[cfg(not(debug_assertions))]
-        let pre_loop_exit_reason = if let Some(latest_version) = upgrade_version {
-            let control = Box::pin(app.handle_event(
-                tui,
-                &mut app_server,
-                AppEvent::InsertHistoryCell(Box::new(UpdateAvailableHistoryCell::new(
-                    latest_version,
-                    crate::update_action::get_update_action(),
-                ))),
-            ))
-            .await;
-            match startup_try!(control) {
-                AppRunControl::Continue => None,
-                AppRunControl::Exit(exit_reason) => Some(exit_reason),
-            }
-        } else {
-            None
-        };
-        #[cfg(debug_assertions)]
-        let pre_loop_exit_reason: Option<ExitReason> = None;
 
         let mut backends =
             super::backend_sessions::BackendSessions::from_initial(app_server, other_backends);
@@ -1586,7 +1569,7 @@ See the Codex keymap documentation for supported actions and examples."
                     app.release_abandoned_startup(&mut backends).await;
                 }
                 if tui.program_resume.is_some() && !app.reconnect.offline {
-                    tui.update_program_resume(app.program_resume_target());
+                    tui.update_program_resume(app.program_resume_target().await);
                 }
                 let displayed_owner = app.selected_backend_id();
                 let displayed_session = backends.registered_slot(displayed_owner);
@@ -2201,6 +2184,15 @@ See the Codex keymap documentation for supported actions and examples."
                                 settled_size_tags = tags;
                             }
                         }
+                        AppRunControl::Continue
+                    }
+                    () = async {
+                        match thread_name_poll_deadline {
+                            Some(deadline) => tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await,
+                            None => std::future::pending().await,
+                        }
+                    }, if backends.is_listening(displayed_owner) => {
+                        app.refresh_current_thread_name(backends.session_at(displayed_session));
                         AppRunControl::Continue
                     }
                     () = async {
