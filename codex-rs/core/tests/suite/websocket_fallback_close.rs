@@ -99,10 +99,7 @@ async fn retry_transport(
             config.model_provider.base_url = Some(base_url);
             config.model_provider.supports_websockets = true;
             config.model_provider.stream_max_retries = Some(
-                if matches!(
-                    rejection,
-                    Rejection::Restart | Rejection::RestartCompaction
-                ) {
+                if matches!(rejection, Rejection::Restart | Rejection::RestartCompaction) {
                     0
                 } else {
                     1
@@ -134,10 +131,7 @@ async fn retry_transport(
     if expected_posts == 1 && rejection == Rejection::AdvertisedLimit {
         super::assert_fallback_metric(&test, "websocket_message_too_large", "none");
     }
-    if matches!(
-        rejection,
-        Rejection::RestartCompaction | Rejection::Restart
-    ) {
+    if matches!(rejection, Rejection::RestartCompaction | Rejection::Restart) {
         tokio::time::pause();
         tokio::time::advance(Duration::from_mins(5)).await;
         tokio::time::resume();
