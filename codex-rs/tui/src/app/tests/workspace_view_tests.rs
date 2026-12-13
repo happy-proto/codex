@@ -40,7 +40,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
         .side_threads
         .insert(side_thread, SideThreadState::new(main_thread));
     let key = app.thread_view_key(side_thread);
-    app.insert_attached_widget(key, widget);
+    app.insert_attached_widget(key, widget, app.task_root);
     drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
     app.transcript_cells = vec![plain_line_cell("foreground transcript")];
     app.thread_views.get_mut(key).unwrap().transcript_cells =
