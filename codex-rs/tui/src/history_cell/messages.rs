@@ -532,8 +532,15 @@ impl HistoryCell for AgentMessageCell {
     }
 
     fn retained_hyperlink_lines(&self, width: u16, _detailed: bool) -> Vec<HyperlinkLine> {
-        if self.lines.iter().all(|line| line.line.width() + 2 <= usize::from(width)) {
-            return retained_reply(prefix_agent_stream_lines(self.lines.clone(), self.is_first_line));
+        if self
+            .lines
+            .iter()
+            .all(|line| line.line.width() + 2 <= usize::from(width))
+        {
+            return retained_reply(prefix_agent_stream_lines(
+                self.lines.clone(),
+                self.is_first_line,
+            ));
         }
         self.transcript_hyperlink_lines(width)
     }
@@ -862,7 +869,10 @@ impl HistoryCell for StreamingAgentTailCell {
     fn transcript_hyperlink_lines(&self, _width: u16) -> Vec<HyperlinkLine> {
         // Tail lines are already rendered at the controller's current stream width.
         // Re-wrapping them here can split table borders and produce malformed in-flight rows.
-        retained_reply(prefix_agent_stream_lines(self.lines.clone(), self.is_first_line))
+        retained_reply(prefix_agent_stream_lines(
+            self.lines.clone(),
+            self.is_first_line,
+        ))
     }
 
     fn raw_lines(&self) -> Vec<Line<'static>> {
