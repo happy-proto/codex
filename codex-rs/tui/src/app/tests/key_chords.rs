@@ -1196,6 +1196,32 @@ async fn legacy_terminal_preserves_image_paste_without_reading_clipboard() -> Re
     Ok(())
 }
 
+#[tokio::test]
+async fn agent_word_motion_respects_drafts_in_both_keyboard_modes() -> Result<()> {
+    use crate::app::agent_navigation::AgentNavigationDirection;
+
+    for enhanced in [false, true] {
+        let (mut app, _tui, _app_server) = chord_app().await?;
+        app.enhanced_keys_supported = enhanced;
+        for (key, direction) in [
+            ('b', AgentNavigationDirection::Previous),
+            ('f', AgentNavigationDirection::Next),
+        ] {
+            let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::ALT);
+            assert_eq!(
+                app.agent_navigation_direction(event),
+                cfg!(target_os = "macos").then_some(direction)
+            );
+        }
+        app.chat_widget.insert_str("abc");
+        for key in ['b', 'f'] {
+            let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::ALT);
+            assert_eq!(app.agent_navigation_direction(event), None);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn legacy_terminal_preserves_agent_shortcuts_without_editor_word_bindings() -> Result<()> {

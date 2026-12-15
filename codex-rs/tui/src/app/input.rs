@@ -62,14 +62,28 @@ impl App {
             })
     }
 
-    // Image paste and legacy agent navigation are outside the configurable keymap.
+    // macOS terminals can map Option+Left/Right to Alt+B/F even with enhanced keys.
+    // Keep word movement available when editing a draft.
+    pub(super) fn agent_navigation_direction(
+        &self,
+        key: KeyEvent,
+    ) -> Option<AgentNavigationDirection> {
+        if !self.chat_widget.composer_text_with_pending().is_empty() {
+            return None;
+        }
+        if previous_agent_shortcut_matches(key, /*allow_word_motion_fallback*/ true) {
+            Some(AgentNavigationDirection::Previous)
+        } else if next_agent_shortcut_matches(key, /*allow_word_motion_fallback*/ true) {
+            Some(AgentNavigationDirection::Next)
+        } else {
+            None
+        }
+    }
+
     fn fixed_composer_shortcut(&self, key: KeyEvent) -> bool {
-        let legacy = !self.enhanced_keys_supported;
         !self.agents_overview_has_focus()
             && (self.chat_widget.is_image_paste_key(key)
-                || (self.chat_widget.composer_text_with_pending().is_empty()
-                    && (previous_agent_shortcut_matches(key, legacy)
-                        || next_agent_shortcut_matches(key, legacy))))
+                || self.agent_navigation_direction(key).is_some())
     }
 
     pub(super) fn should_recover_vim_insert_escape(
@@ -776,30 +790,11 @@ impl App {
                 return KeyAction::Recover(thread_id);
             }
         }
-        // Some terminals, especially on macOS, encode Option+Left/Right as Option+b/f unless
-        // enhanced keyboard reporting is available. We only treat those word-motion fallbacks as
-        // agent-switch shortcuts when the composer is empty so we never steal the expected
-        // editing behavior for moving across words inside a draft.
-        let allow_agent_word_motion_fallback = !self.enhanced_keys_supported
-            && self.chat_widget.composer_text_with_pending().is_empty();
         if self.overlay.is_none()
             && self.chat_widget.no_modal_or_popup_active()
-            // Alt+Left/Right are also natural word-motion keys in the composer. Keep agent
-            // fast-switch available only once the draft is empty so editing behavior wins whenever
-            // there is text on screen.
-            && self.chat_widget.composer_text_with_pending().is_empty()
-            && previous_agent_shortcut_matches(key_event, allow_agent_word_motion_fallback)
+            && let Some(direction) = self.agent_navigation_direction(key_event)
         {
-            return KeyAction::SelectAdjacent(AgentNavigationDirection::Previous);
-        }
-        if self.overlay.is_none()
-            && self.chat_widget.no_modal_or_popup_active()
-            // Mirror the previous-agent rule above: empty drafts may use these keys for thread
-            // switching, but non-empty drafts keep them for expected word-wise cursor motion.
-            && self.chat_widget.composer_text_with_pending().is_empty()
-            && next_agent_shortcut_matches(key_event, allow_agent_word_motion_fallback)
-        {
-            return KeyAction::SelectAdjacent(AgentNavigationDirection::Next);
+            return KeyAction::SelectAdjacent(direction);
         }
         if side_return_shortcut_matches(key_event) {
             return KeyAction::Interrupt {
