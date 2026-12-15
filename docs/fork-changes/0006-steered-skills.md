@@ -11,7 +11,7 @@ steer 中显式调用 skill 时，补充消息进入上下文，但 skill 正文
 
 初始输入与 steer 共用显式 skill 解析、加载、依赖处理和调用事件逻辑。
 文本 `$skill` 和结构化附件在下一次模型请求前注入正文；同批消息沿用去重。
-只处理被 hook 接受的消息，保留禁用、隐式过滤和 Guardian 隔离，
+只处理被 hook 接受的消息，保留禁用、隐式过滤、Guardian 隔离和宿主显式隔离（SessionIsolation::Explicit），
 不重跑 plugin 或 extension 的回合启动流程。
 正文加载使用当前 step 的 skill 快照与文件系统访问权限；没有可用快照时不注入，
 不回退到绕过当前权限的旧目录快照。

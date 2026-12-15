@@ -609,6 +609,7 @@ impl App {
                                     frame,
                                     &self.local_settings,
                                     &self.keymap,
+                                    &frames,
                                     watch_only,
                                 );
                             },
