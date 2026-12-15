@@ -556,7 +556,12 @@ impl Renderable for StatusIndicator<'_> {
         // Timer-only redraws can make screen readers repeat the entire status line.
         // With animations off, elapsed time catches up on the next content or input redraw.
         let delay = if !self.row.animations_enabled {
-            None
+            // Only a live retry countdown changes the status text without new input.
+            self.row.retry_wait().and_then(|(_, _, wait)| {
+                wait.checked_sub(self.row.header_started_at.elapsed())
+                    .filter(|remaining| !remaining.is_zero())
+                    .map(|remaining| remaining.min(Duration::from_secs(1)))
+            })
         } else if self.row.effects.progress
             || (self.row.effects.shimmer && !contains_rtl_or_arabic_number(self.row.header()))
         {
@@ -746,6 +751,10 @@ mod tests {
         row.with_timer(&timer)
             .render(area, &mut Buffer::empty(area));
         assert!(frames.try_recv().is_ok());
+        row.header_started_at = started - Duration::from_secs(11);
+        row.with_timer(&timer)
+            .render(area, &mut Buffer::empty(area));
+        assert!(frames.is_empty());
     }
 
     #[test]
