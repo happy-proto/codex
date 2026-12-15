@@ -279,6 +279,10 @@ impl ChatWidget {
             .set_workspace_completion(completion, has_disclosure)
     }
 
+    pub(crate) fn side_draft(&self) -> (&'static str, &crate::bottom_pane::TextArea) {
+        self.bottom_pane.composer_draft_preview()
+    }
+
     pub(crate) fn side_work(
         &self,
     ) -> Option<(
