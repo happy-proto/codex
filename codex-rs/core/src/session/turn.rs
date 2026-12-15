@@ -1745,6 +1745,7 @@ async fn build_explicit_skill_injections(
     if sess.isolation == SessionIsolation::Explicit
         || crate::guardian::is_basic_session_source(&turn_context.session_source)
     {
+        return (Vec::new(), HashSet::new());
     }
     let tracking = build_track_events_context(
         turn_context.model_info().slug.clone(),
@@ -1835,7 +1836,9 @@ async fn build_skills_and_plugins(
     let turn_context = step_context.turn.as_ref();
     // Guardian input embeds the parent transcript as untrusted evidence. Do not interpret skill or
     // plugin mentions from that generated prompt as requests to inject additional instructions.
-    if crate::guardian::is_basic_session_source(&turn_context.session_source) {
+    if sess.isolation == SessionIsolation::Explicit
+        || crate::guardian::is_basic_session_source(&turn_context.session_source)
+    {
         return Some((Vec::new(), HashSet::new()));
     }
 
