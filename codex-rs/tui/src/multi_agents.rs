@@ -129,7 +129,7 @@ pub(crate) fn next_agent_shortcut() -> crate::key_hint::KeyBinding {
 }
 
 /// Matches the canonical "previous agent" binding plus platform-specific fallbacks that keep agent
-/// navigation working when enhanced key reporting is unavailable.
+/// navigation working for terminals that remap Option+arrows.
 pub(crate) fn previous_agent_shortcut_matches(
     key_event: KeyEvent,
     allow_word_motion_fallback: bool,
@@ -139,7 +139,7 @@ pub(crate) fn previous_agent_shortcut_matches(
 }
 
 /// Matches the canonical "next agent" binding plus platform-specific fallbacks that keep agent
-/// navigation working when enhanced key reporting is unavailable.
+/// navigation working for terminals that remap Option+arrows.
 pub(crate) fn next_agent_shortcut_matches(
     key_event: KeyEvent,
     allow_word_motion_fallback: bool,
@@ -154,7 +154,7 @@ fn previous_agent_word_motion_fallback(
     allow_word_motion_fallback: bool,
 ) -> bool {
     // Some terminals, especially on macOS, send Option+b/f as word-motion keys instead of
-    // Option+arrow events unless enhanced keyboard reporting is enabled. Callers should only
+    // Option+arrow events even with enhanced keyboard reporting. Callers should only
     // enable this fallback when the composer is empty so draft editing retains the expected
     // word-wise motion behavior.
     allow_word_motion_fallback
@@ -180,7 +180,7 @@ fn previous_agent_word_motion_fallback(
 #[cfg(target_os = "macos")]
 fn next_agent_word_motion_fallback(key_event: KeyEvent, allow_word_motion_fallback: bool) -> bool {
     // Some terminals, especially on macOS, send Option+b/f as word-motion keys instead of
-    // Option+arrow events unless enhanced keyboard reporting is enabled. Callers should only
+    // Option+arrow events even with enhanced keyboard reporting. Callers should only
     // enable this fallback when the composer is empty so draft editing retains the expected
     // word-wise motion behavior.
     allow_word_motion_fallback
