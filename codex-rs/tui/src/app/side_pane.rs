@@ -574,6 +574,7 @@ impl SidePaneLayout {
         frame: &mut Frame<'_>,
         settings: &LocalSettings,
         keymap: &crate::keymap::RuntimeKeymap,
+        frames: &FrameRequester,
         watch_only: bool,
     ) {
         let area = Rect {
@@ -628,7 +629,7 @@ impl SidePaneLayout {
                 frame.buffer,
             );
         }
-        if widget.is_agent_turn_running() {
+        if settings.tui.animations && widget.is_agent_turn_running() {
             frames.schedule_frame_in(Duration::from_secs(1));
         }
     }
