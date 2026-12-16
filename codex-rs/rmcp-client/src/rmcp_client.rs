@@ -130,7 +130,7 @@ use self::session_expiry_transport::serve_http_transport;
 use self::session_expiry_transport::spawn_http_transport;
 pub(crate) use self::streamable_http_retry::HandshakeError;
 use self::streamable_http_retry::STREAMABLE_HTTP_RETRY_DELAYS_MS;
-use self::streamable_http_retry::sleep_with_retry_deadline;
+pub(crate) use self::streamable_http_retry::sleep_with_retry_deadline;
 
 pub(crate) const READ_ONLY_TOOLS_META_KEY: &str = "openai/readOnly";
 
