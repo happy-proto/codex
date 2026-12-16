@@ -499,7 +499,9 @@ pub(crate) fn create_filesystem_plan(
     if let Some(directory) = daemon_data_mask_directory()? {
         let data_masks = DaemonMasks::inspect_directory(
             directory,
-            options.mask_wslg_distro.then_some(Path::new(WSLG_DISTRO_ROOT)),
+            options
+                .mask_wslg_distro
+                .then_some(Path::new(WSLG_DISTRO_ROOT)),
             None,
         )?;
         daemon_directories.extend(data_masks.paths.iter().cloned());
