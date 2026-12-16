@@ -244,7 +244,7 @@ fn initialize_timeout_error(timeout: Option<Duration>, fallback: Duration) -> an
     anyhow!("timed out handshaking with MCP server after {duration:?}")
 }
 
-pub(super) async fn sleep_with_retry_deadline(delay: Duration, deadline: Option<Instant>) -> bool {
+pub(crate) async fn sleep_with_retry_deadline(delay: Duration, deadline: Option<Instant>) -> bool {
     if let Some(deadline) = deadline {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
