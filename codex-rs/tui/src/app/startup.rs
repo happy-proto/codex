@@ -747,7 +747,7 @@ impl App {
                 && local_settings.check_for_update_on_startup
                 && config.features.enabled(Feature::DaemonUpdates)
                 && app_server.server_version().is_some_and(|server| {
-                    crate::update_versions::server_version_notice_kind(CODEX_CLI_VERSION, server)
+                    crate::update_versions::server_version_notice_kind(cli_version(), server)
                         == Some(crate::update_versions::ServerVersionNoticeKind::Older)
                 });
         let initial_server_version_notice =
@@ -1689,9 +1689,7 @@ See the Codex keymap documentation for supported actions and examples."
         let mut notice_poll_at = tokio::time::Instant::now() + Duration::from_secs(60);
         let mut displayed_notice = None;
 
-        let exit_reason_result = if let Some(exit_reason) = pre_loop_exit_reason {
-            Ok(exit_reason)
-        } else {
+        let exit_reason_result = {
             // Only poll completions here. Drop these tasks before shutting down the backends.
             let fetch_notice = |session: &AppServerSession| {
                 Task::spawn(crate::gateway_organization_notice::read(
