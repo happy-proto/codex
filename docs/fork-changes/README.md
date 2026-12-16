@@ -42,6 +42,7 @@
 | 0034 | [在回复下方展开回合详情](0034-turn-completion-disclosure.md) |
 | 0035 | [CLI 定时任务](0035-scheduled-turns.md) |
 | 0036 | [macOS 子代理切换快捷键](0036-macos-agent-navigation.md) |
+| 0037 | [MCP OAuth 元数据发现重试](0037-mcp-oauth-discovery-retry.md) |
 
 维护规则见 [AGENTS.md](../../AGENTS.md)，操作方法见 [维护 skill](../../.agents/skills/codex-fork-maintenance/SKILL.md)。
 日常修改沿用已有编号，新改造使用下一个编号。完整历史整理按 [历史整理](../../.agents/skills/codex-fork-maintenance/references/history.md) 清理并重排。编号不对应 PR 或固定 commit SHA。

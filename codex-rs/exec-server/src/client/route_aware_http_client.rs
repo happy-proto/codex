@@ -79,7 +79,50 @@ pub(crate) struct RouteAwareHttpRequestRunner {
     client: RouteAwareClientPool,
 }
 
+tokio::task_local! {
+    // 只在调用方显式观察的请求期间保留分类，不改变 HTTP 错误及远端 RPC 格式。
+    static TRANSIENT_HTTP_FAILURE: std::cell::Cell<Option<std::io::ErrorKind>>;
+}
+
+fn transient_http_failure(error: &RouteAwareRequestError) -> Option<std::io::ErrorKind> {
+    use std::io::ErrorKind;
+    if error.is_timeout() {
+        return Some(ErrorKind::TimedOut);
+    }
+    if !matches!(error, RouteAwareRequestError::Request(_)) || error.failure_class().is_some() {
+        return None;
+    }
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            match io.kind() {
+                ErrorKind::TimedOut
+                | ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::Interrupted
+                | ErrorKind::WouldBlock => return Some(io.kind()),
+                _ => {}
+            }
+        }
+        source = cause.source();
+    }
+    None
+}
+
 impl RouteAwareHttpClient {
+    /// 在本地传输错误被简化前提取可恢复的 I/O 类型，不暴露请求数据。
+    pub async fn observe_transient_failure<T>(
+        operation: impl Future<Output = T>,
+    ) -> (T, Option<std::io::ErrorKind>) {
+        TRANSIENT_HTTP_FAILURE
+            .scope(std::cell::Cell::new(None), async move {
+                let output = operation.await;
+                (output, TRANSIENT_HTTP_FAILURE.with(std::cell::Cell::get))
+            })
+            .await
+    }
+
     /// HTTP over a local socket never follows redirects to another server.
     #[cfg(unix)]
     pub fn for_unix_socket(factory: HttpClientFactory, path: std::path::PathBuf) -> Self {
@@ -214,6 +257,8 @@ impl RouteAwareHttpRequestRunner {
             Ok(response) => response,
             Err(error) => {
                 request_span.record("error.type", "request");
+                let _ = TRANSIENT_HTTP_FAILURE
+                    .try_with(|slot| slot.set(transient_http_failure(&error)));
                 let error_message = error.to_string();
                 log_send_error(&method, error);
                 return Err(internal_error(format!(
