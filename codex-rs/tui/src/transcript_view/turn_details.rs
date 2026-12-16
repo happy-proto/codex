@@ -13,7 +13,10 @@ use codex_protocol::models::MessagePhase;
 
 #[derive(Clone)]
 pub(crate) enum TurnRow {
-    Completion { id: String, label: String },
+    Completion {
+        id: String,
+        label: String,
+    },
     Tools(Arc<ToolGroup>),
     Member {
         distance: usize,
