@@ -21,6 +21,8 @@ openai_proxy_url = "http://127.0.0.1:7897"
 
 ## 实现与验证
 
+显式模型代理不参与默认 HTTP 连接池复用，避免套用系统直连判断。由 `configured_proxy_overrides_default_and_system_routes` 同时验证两种代理策略下的复用限制。
+
 - `config/src/config_toml.rs` 和 `core/src/config/mod.rs`：配置与校验；`model_http_client_factory` 仅为内置 OpenAI provider 派生模型网络工厂。
 - `core/src/session/session.rs`：把模型工厂交给 `ModelClient`，覆盖 HTTP 与 WebSocket 共用路径。
 - `http-client/src/outbound_proxy.rs`：工厂实例级的显式路由，保留网络策略和 Cookie，代理地址从调试输出中脱敏。

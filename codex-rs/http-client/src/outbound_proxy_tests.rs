@@ -60,6 +60,7 @@ async fn configured_proxy_overrides_default_and_system_routes() {
         assert_ne!(factory, original);
         assert_eq!(factory, factory.clone());
         assert!(!factory.uses_transport_default_proxy());
+        assert!(factory.reuse_key().await.is_none());
         assert!(!factory.allows_system_proxy_fallback());
         for endpoint in [
             "https://relay.example/responses",
