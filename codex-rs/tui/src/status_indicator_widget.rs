@@ -384,16 +384,16 @@ impl StatusIndicator<'_> {
         self
     }
 
-    fn timing_spans(&self, elapsed: &str, interrupt_suffix: Option<&str>) -> Vec<Span<'static>> {
+    fn timing_spans(&self, elapsed: &str, include_hint: bool) -> Vec<Span<'static>> {
         let mut spans = Vec::new();
         if self.show_interrupt_hint
             && self.row.show_interrupt_hint
             && let Some(binding) = self.row.interrupt_binding
-            && let Some(suffix) = interrupt_suffix
+            && include_hint
         {
             spans.push(format!("({elapsed} • ").dim());
             spans.extend(binding.spans());
-            spans.push(format!("{suffix})").dim());
+            spans.push(" to interrupt)".dim());
         } else {
             spans.push(format!("({elapsed})").dim());
         }
@@ -403,32 +403,30 @@ impl StatusIndicator<'_> {
         spans
     }
 
-    fn compact_line(&self, prefix: Vec<Span<'static>>, elapsed: &str, width: u16) -> Line<'static> {
+    fn header_line(&self, prefix: Vec<Span<'static>>, elapsed: &str, width: u16) -> Line<'static> {
+        let mut line = Line::from(prefix);
+        let mut suffix = Line::from(self.timing_spans(elapsed, true));
         let width = usize::from(width);
-        let mut line = Line::default();
-        for hint in [Some(" to interrupt"), Some(""), None] {
-            let suffix = self.timing_spans(elapsed, hint);
-            line = Line::from(prefix.clone());
-            line.spans.extend(suffix.clone());
-            if line_width(&line) <= width {
-                break;
-            }
-            if hint.is_none() {
-                // Keep the clock and metric readable even with a verbose task header.
-                let suffix = Line::from(suffix);
+        // Reserve the clock and speed before clipping a long reasoning header.
+        if (self.single_line
+            || self.row.recent_generation_speed.is_some()
+            || self.row.header.is_reasoning())
+            && line_width(&line) + line_width(&suffix) > width
+        {
+            suffix = Line::from(self.timing_spans(elapsed, false));
+            if line_width(&line) + line_width(&suffix) > width {
                 let available = width.saturating_sub(line_width(&suffix) + 1);
-                line =
-                    truncate_line_with_ellipsis_if_overflow(Line::from(prefix.clone()), available);
+                line = truncate_line_with_ellipsis_if_overflow(line, available);
                 if available > 0 {
                     line.spans.push(" ".into());
                 }
-                line.spans.extend(suffix.spans);
             }
         }
+        line.spans.extend(suffix.spans);
         if let Some(message) = &self.row.inline_message {
             line.spans.extend([" · ".dim(), message.clone().dim()]);
         }
-        truncate_line_with_ellipsis_if_overflow(line, width)
+        line
     }
 
     // Share width decisions between height measurement and rendering, including
@@ -457,18 +455,13 @@ impl StatusIndicator<'_> {
         if !spans.is_empty() {
             spans.push(" ".into());
         }
+        let mut header = self.header_line(spans, &pretty_elapsed, width);
         if self.single_line {
-            return vec![self.compact_line(spans, &pretty_elapsed, width)];
+            return vec![truncate_line_with_ellipsis_if_overflow(
+                header,
+                usize::from(width),
+            )];
         }
-        spans.extend(self.timing_spans(&pretty_elapsed, Some(" to interrupt")));
-        if let Some(message) = &row.inline_message {
-            // Keep optional context after elapsed/interrupt text so that core
-            // interrupt affordances stay in a fixed visual location.
-            spans.push(" · ".dim());
-            spans.push(message.clone().dim());
-        }
-
-        let mut header = Line::from(spans);
         let mut hook_overflow = None;
         if let Some(message) = &row.hook_status_message {
             if line_width(&header) + display_width(" · ") + display_width(message)
@@ -702,6 +695,39 @@ mod tests {
         row.with_timer(&timer)
             .render(area, &mut Buffer::empty(area));
         assert!(frames.is_empty());
+    }
+
+    #[test]
+    fn generation_speed_survives_long_reasoning_without_partial_interrupt_hint() {
+        let (tx, _rx) = unbounded_channel();
+        let mut row = StatusIndicatorWidget::new(
+            AppEventSender::new(tx),
+            FrameRequester::test_dummy(),
+            false,
+            Default::default(),
+        );
+        let timer = StatusTimer::default();
+        row.set_recent_generation_speed(Some("42.3 token/s".into()));
+        for title in ["Working".to_owned(), "正在检查消息发送逻辑".repeat(50)] {
+            row.update_header(title);
+            for single_line in [false, true] {
+                let status = StatusIndicator {
+                    row: &row,
+                    timer: &timer,
+                    elapsed_override: Some(Duration::ZERO),
+                    show_interrupt_hint: true,
+                    single_line,
+                };
+                for width in [20, 32, 40] {
+                    let lines = status.lines(width);
+                    assert_eq!(lines.len(), 1);
+                    let text = lines[0].to_string();
+                    assert!(text.ends_with("(0s) · 42.3 token/s"), "{text}");
+                    assert!(!text.contains("esc"));
+                    assert!(display_width(&text) <= usize::from(width));
+                }
+            }
+        }
     }
 
     #[test]
