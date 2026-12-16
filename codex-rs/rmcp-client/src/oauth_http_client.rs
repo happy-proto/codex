@@ -4,10 +4,12 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use codex_exec_server::ExecServerError;
 use codex_exec_server::HttpClient;
 use codex_exec_server::HttpHeader;
 use codex_exec_server::HttpRedirectPolicy;
 use codex_exec_server::HttpRequestParams;
+use codex_exec_server::RouteAwareHttpClient;
 use http::HeaderMap;
 use http::HeaderValue;
 use http::Method;
@@ -36,6 +38,7 @@ use url::Url;
 
 use crate::auth_status::OAuthDiscoveryTimeout;
 use crate::http_client_adapter::StreamableHttpRedirectMode;
+use crate::rmcp_client::sleep_with_retry_deadline;
 use crate::utils::MCP_USER_AGENT;
 use crate::www_authenticate::discovery_challenges;
 
@@ -301,14 +304,67 @@ impl OAuthHttpClientAdapter {
             stream_response: true,
         };
         let mut redirects = 0;
+        // 仅初始只读请求有资格重试，POST 经重定向转为 GET 也不重放。
+        let retry_metadata = parts.method == Method::GET && params.body.is_none();
+        let started = Instant::now();
+        let mut retries = 0usize;
         let (response, body) = loop {
             let request_id = NEXT_OAUTH_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
             params.request_id = format!("oauth-request-{request_id}");
-            let (response, mut body_stream) = self
-                .http_client
-                .http_request_stream(params.clone())
-                .await
-                .map_err(oauth_http_client_error)?;
+            let send = self.http_client.http_request_stream(params.clone());
+            let (result, transport) = if retry_metadata {
+                RouteAwareHttpClient::observe_transient_failure(send).await
+            } else {
+                (send.await, None)
+            };
+            // 503 由现有 OIDC 回退处理，其他 OAuth 响应仍由 RMCP 判断。
+            let reason = match &result {
+                Ok((response, _)) if matches!(response.status, 502 | 504) => Some("gateway"),
+                Err(
+                    ExecServerError::RpcTimedOut { .. }
+                    | ExecServerError::WebSocketConnectTimeout { .. },
+                ) => Some("executor_timeout"),
+                Err(ExecServerError::HttpRequest(_)) if transport.is_some() => Some("transport"),
+                _ => None,
+            };
+            if retry_metadata && let Some(reason) = reason {
+                tracing::debug!(
+                    reason,
+                    ?transport,
+                    retries,
+                    elapsed_ms = started.elapsed().as_millis() as u64,
+                    "OAuth metadata request failed"
+                );
+                if let Some(&millis) = [500, 1000, 2000].get(retries) {
+                    let delay = Duration::from_millis(millis);
+                    if deadline
+                        .is_none_or(|end| end.saturating_duration_since(Instant::now()) > delay)
+                    {
+                        drop(result);
+                        if !sleep_with_retry_deadline(delay, deadline).await {
+                            return Err(oauth_http_client_error(
+                                OAuthHttpClientAdapterError::TimedOut,
+                            ));
+                        }
+                        if let Some(end) = deadline {
+                            let remaining = end.saturating_duration_since(Instant::now());
+                            if remaining.is_zero() {
+                                return Err(oauth_http_client_error(
+                                    OAuthHttpClientAdapterError::TimedOut,
+                                ));
+                            }
+                            params.timeout_ms = Some(
+                                u64::try_from(remaining.as_millis())
+                                    .unwrap_or(u64::MAX)
+                                    .max(1),
+                            );
+                        }
+                        retries += 1;
+                        continue;
+                    }
+                }
+            }
+            let (response, mut body_stream) = result.map_err(oauth_http_client_error)?;
             let mut body = Vec::new();
             while let Some(chunk) = body_stream.recv().await.map_err(oauth_http_client_error)? {
                 if chunk.len() > MAX_OAUTH_HTTP_RESPONSE_BODY_BYTES - body.len() {
