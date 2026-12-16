@@ -3395,7 +3395,8 @@ mod tests {
                 );
                 assert!(after.contains(text), "{after}");
             }
-            assert!(before.contains("esc"));
+            assert_eq!(before.contains("esc"), width == 80, "{before}");
+            assert!(before.contains("(1m "), "{before}");
             assert!(!after.contains("esc"));
             drop(parked);
             status.set_phase(workspace_status::WorkspacePhase::Completed);
@@ -3441,10 +3442,9 @@ mod tests {
             let text = render_snapshot(&renderable, Rect::new(0, 0, width, height));
             assert!(text.contains("23.8 token/s"), "{text}");
             assert!(text.contains("(1m "), "{text}");
-            assert_eq!(text.contains("esc"), !passive && width >= 40, "{text}");
-            if width == 120 && !passive {
-                assert!(text.contains("esc to interrupt"), "{text}");
-            }
+            let show_hint = !passive && width == 120;
+            assert_eq!(text.contains("esc"), show_hint, "{text}");
+            assert_eq!(text.contains("esc to interrupt"), show_hint, "{text}");
             assert!(
                 text.contains(if passive { "Working (" } else { "Thinking (" }),
                 "{text}"
