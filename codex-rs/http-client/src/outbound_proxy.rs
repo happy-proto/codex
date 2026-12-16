@@ -238,9 +238,7 @@ impl HttpClientFactory {
     /// Only the default transport without custom trust can share a pool.
     /// macOS proxy and certificate lookups can block, even on a cache hit.
     pub async fn reuse_key(&self) -> Option<HttpClientReuseKey> {
-        if self.outbound_proxy_policy != OutboundProxyPolicy::ReqwestDefault
-            || crate::custom_ca::has_custom_trust()
-        {
+        if !self.uses_transport_default_proxy() || crate::custom_ca::has_custom_trust() {
             return None;
         }
         // On Windows reqwest can fill missing proxy settings from the OS.
