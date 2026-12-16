@@ -467,3 +467,211 @@ async fn same_origin_redirects_preserve_timeout_and_response_body_limits() -> Re
 
     Ok(())
 }
+
+#[tokio::test]
+async fn oauth_metadata_gateway_retry_preserves_issuer_checks() -> Result<()> {
+    for valid in [true, false] {
+        let resource = MockServer::start().await;
+        let authorization = MockServer::start().await;
+        let manager = metadata_manager(&resource, &authorization, "/tenant").await?;
+        let endpoint = "/.well-known/oauth-authorization-server/tenant";
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(502))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&authorization)
+            .await;
+        let issuer = if valid { "tenant" } else { "unexpected" };
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "issuer": format!("{}/{issuer}", authorization.uri()),
+                "authorization_endpoint": format!("{}/authorize", authorization.uri()),
+                "token_endpoint": format!("{}/token", authorization.uri())
+            })))
+            .expect(1)
+            .mount(&authorization)
+            .await;
+        let resolved = manager.resolve_metadata().await;
+        if valid {
+            resolved?;
+        } else {
+            assert!(resolved.is_err());
+        }
+        assert_eq!(authorization.received_requests().await.unwrap().len(), 2);
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct DiscoveryHttp {
+    calls: std::sync::atomic::AtomicUsize,
+    first: u16,
+    next: u16,
+}
+
+impl HttpClient for DiscoveryHttp {
+    fn http_request(
+        &self,
+        _: HttpRequestParams,
+    ) -> BoxFuture<'_, Result<HttpRequestResponse, ExecServerError>> {
+        Box::pin(async { panic!("expected streaming request") })
+    }
+
+    fn http_request_stream(
+        &self,
+        _: HttpRequestParams,
+    ) -> BoxFuture<'_, Result<(HttpRequestResponse, HttpResponseBodyStream), ExecServerError>> {
+        let call = self
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let status = if call == 0 { self.first } else { self.next };
+        Box::pin(async move {
+            match status {
+                0 => Err(ExecServerError::RpcTimedOut {
+                    method: "http/request".into(),
+                    timeout: Duration::from_millis(1),
+                }),
+                1 => Err(ExecServerError::HttpRequest(
+                    "opaque transport failure".into(),
+                )),
+                _ => Ok((
+                    HttpRequestResponse {
+                        status,
+                        headers: vec![],
+                        body: Vec::new().into(),
+                    },
+                    HttpResponseBodyStream::from_chunks(vec![]),
+                )),
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn oauth_metadata_retry_limits_and_methods() {
+    for (verb, first, next, expected, attempts) in [
+        ("GET", 200, 502, 200, 1),
+        ("GET", 0, 200, 200, 2),
+        ("GET", 502, 200, 200, 2),
+        ("GET", 504, 504, 504, 4),
+        ("GET", 401, 200, 401, 1),
+        ("GET", 1, 200, 1, 1),
+        ("POST", 502, 200, 502, 1),
+        ("POST", 0, 200, 0, 1),
+    ] {
+        let http = Arc::new(DiscoveryHttp {
+            first,
+            next,
+            ..Default::default()
+        });
+        let adapter = OAuthHttpClientAdapter::new(
+            http.clone(),
+            Default::default(),
+            "https://issuer.example/mcp",
+        );
+        let request = oauth2::http::Request::builder()
+            .method(verb)
+            .uri("https://issuer.example/.well-known/openid-configuration")
+            .body(Vec::new())
+            .unwrap();
+        let result = adapter
+            .execute_with_metadata_fallback(request, OAuthHttpRedirectPolicy::Stop, None)
+            .await;
+        if expected < 100 {
+            assert!(result.is_err());
+        } else {
+            assert_eq!(result.unwrap().status().as_u16(), expected);
+        }
+        assert_eq!(
+            http.calls.load(std::sync::atomic::Ordering::Relaxed),
+            attempts
+        );
+    }
+}
+
+#[tokio::test]
+async fn oauth_metadata_retry_is_cancelled_and_bound_by_timeout() {
+    for budget in [None, Some(Duration::from_millis(40))] {
+        let http = Arc::new(DiscoveryHttp {
+            first: 502,
+            next: 200,
+            ..Default::default()
+        });
+        let adapter = OAuthHttpClientAdapter::new(
+            http.clone(),
+            Default::default(),
+            "https://issuer.example/mcp",
+        );
+        let request = oauth2::http::Request::builder()
+            .uri("https://issuer.example/.well-known/openid-configuration")
+            .body(Vec::new())
+            .unwrap();
+        let operation =
+            adapter.execute_with_metadata_fallback(request, OAuthHttpRedirectPolicy::Stop, budget);
+        let result = tokio::time::timeout(Duration::from_millis(200), operation).await;
+        if budget.is_some() {
+            assert_eq!(result.unwrap().unwrap().status().as_u16(), 502);
+        } else {
+            assert!(result.is_err());
+        }
+        tokio::time::sleep(Duration::from_millis(520)).await;
+        assert_eq!(http.calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+}
+
+#[tokio::test]
+async fn oauth_metadata_retries_local_connection_reset() -> Result<()> {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!(
+        "http://{}/.well-known/openid-configuration",
+        listener.local_addr()?
+    );
+    let server = async {
+        for attempt in 0..2 {
+            let (mut socket, _) = listener.accept().await?;
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") {
+                headers.push(socket.read_u8().await?);
+            }
+            if attempt == 0 {
+                // 收到完整请求后复位连接，确保测试经过本地执行器的传输错误转换。
+                socket.set_zero_linger()?;
+            } else {
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                    )
+                    .await?;
+            }
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    let adapter = OAuthHttpClientAdapter::new(
+        Arc::new(RouteAwareHttpClient::new(HttpClientFactory::new(
+            OutboundProxyPolicy::ReqwestDefault,
+        ))),
+        Default::default(),
+        &url,
+    );
+    let request = oauth2::http::Request::builder()
+        .uri(url.as_str())
+        .body(Vec::new())?;
+    let client = async {
+        let response = adapter
+            .execute_with_metadata_fallback(request, OAuthHttpRedirectPolicy::Stop, None)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(response.status().as_u16(), 200);
+        Ok::<_, anyhow::Error>(())
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::try_join!(server, client)
+    })
+    .await??;
+    Ok(())
+}
