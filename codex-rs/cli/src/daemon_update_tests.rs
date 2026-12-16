@@ -91,8 +91,14 @@ async fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
         command.env_remove(key);
     }
 
+    // Fork 默认关闭自动更新。先验证缺省行为，再显式开启以覆盖配置错误路径。
+    std::fs::remove_file(&settings)?;
+    command
+        .assert()
+        .success()
+        .stderr(contains("automatic updates are disabled"));
+    std::fs::write(&settings, r#"{"updater":{"autoUpdateEnabled":true}}"#)?;
     // Fail configuration loading before any network request.
-    std::fs::remove_file(settings)?;
     std::fs::write(project.path().join("config.toml"), "[invalid")?;
     command
         .assert()
