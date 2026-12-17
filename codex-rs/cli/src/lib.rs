@@ -1513,6 +1513,7 @@ async fn dispatch_cli(
             }
         }
         Some(Subcommand::Review(ReviewCommand {
+            conversation,
             strict_config,
             trust,
             args: review_args,
