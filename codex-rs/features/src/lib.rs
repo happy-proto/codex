@@ -1419,6 +1419,7 @@ pub const FEATURES: &[FeatureSpec] = &[
     },
     FeatureSpec {
         id: Feature::TuiTaskMcp,
+        audience: Audience::General,
         key: "tui_task_mcp",
         stage: Stage::Stable,
         default_enabled: false,
