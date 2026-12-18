@@ -11,9 +11,8 @@ const _: () = assert!(
 );
 
 mod audit;
-mod delivered_prompt;
 mod completion;
-mod delegated_preview;
+mod delivered_prompt;
 mod extract;
 pub mod log_db;
 mod migrations;
@@ -54,12 +53,11 @@ pub use sqlite::rollout_images;
 pub use audit::ThreadStateAuditRow;
 pub use audit::read_thread_rollout_paths;
 pub use audit::read_thread_state_audit_rows;
+pub use completion::ThreadCompletion;
+pub use completion::read_thread_completions;
 pub use delivered_prompt::automation_instructions;
 pub use delivered_prompt::delegation_input;
 pub use delivered_prompt::delivered_prompt_preview;
-pub use completion::ThreadCompletion;
-pub use completion::read_thread_completions;
-pub use delegated_preview::delegated_output_preview;
 pub use extract::GUARDIAN_THREAD_PREVIEW;
 pub use extract::GUARDIAN_THREAD_TITLE;
 /// Low-level storage engine: useful for focused tests.
