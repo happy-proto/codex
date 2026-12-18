@@ -1101,3 +1101,220 @@ async fn scheduled_turns_run_on_the_daemon_and_resume_the_same_thread() -> Resul
     );
     Ok(())
 }
+
+/// Two different providers share history, but only the owning runtime can
+/// accept the first turn. Keep the original CI filter for both fixtures.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_read_and_send_to_an_empty_thread_by_id_across_profiles() -> Result<()> {
+    use codex_app_server_client::RemoteAppServerClient;
+    use codex_app_server_client::RemoteAppServerConnectArgs;
+    use codex_app_server_client::RemoteAppServerEndpoint;
+    use codex_app_server_protocol::ClientRequest;
+    use codex_app_server_protocol::RequestId;
+    use codex_app_server_protocol::ThreadStartParams;
+    use codex_app_server_protocol::ThreadStartResponse;
+    use serde_json::json;
+    use std::os::unix::fs::DirBuilderExt;
+
+    let daemon = TestDaemon::new()?;
+    let home = daemon.home.path().canonicalize()?;
+    let default =
+        app_test_support::create_mock_responses_server_repeating_assistant("Default").await;
+    let other = app_test_support::create_mock_responses_server_repeating_assistant("Profile").await;
+    app_test_support::MockResponsesConfig::new(&other.uri())
+        .with_model_provider("opencode-go")
+        .write(&home)?;
+    std::fs::rename(
+        home.join("config.toml"),
+        home.join("opencode-go.config.toml"),
+    )?;
+    app_test_support::MockResponsesConfig::new(&default.uri()).write(&home)?;
+    daemon.lifecycle("start")?;
+    let dir = home.join("profile-servers");
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let alias = dir.join("00000000-0000-4000-8000-000000000001.sock");
+    let mut server = daemon
+        .command()
+        .current_dir(&home)
+        .args([
+            "app-server",
+            "--profile",
+            "opencode-go",
+            "--exit-on-parent-close",
+            "--listen",
+        ])
+        .arg(format!("unix://{}", alias.display()))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !alias.exists() {
+        ensure!(
+            server.try_wait()?.is_none() && Instant::now() < deadline,
+            "profile startup failed"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let args = |socket_path| RemoteAppServerConnectArgs {
+        endpoint: RemoteAppServerEndpoint::UnixSocket { socket_path },
+        client_name: "codex-tui".into(),
+        client_version: "0.0.0".into(),
+        required_human_approval: true,
+        experimental_api: true,
+        mcp_server_openai_form_elicitation: false,
+        opt_out_notification_methods: Vec::new(),
+        channel_capacity: 64,
+    };
+    let a = RemoteAppServerClient::connect(args(
+        codex_app_server_client::app_server_control_socket_path(&home)?,
+    ))
+    .await?;
+    let b = RemoteAppServerClient::connect(args(
+        codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&alias)?,
+    ))
+    .await?;
+    let start = || ClientRequest::ThreadStart {
+        request_id: RequestId::Integer(1),
+        params: ThreadStartParams {
+            cwd: Some(home.to_string_lossy().into_owned()),
+            environments: Some(
+                serde_json::from_value(json!([{"environmentId":"local","cwd":home}])).unwrap(),
+            ),
+            history_mode: Some(codex_app_server_protocol::ThreadHistoryMode::Paginated),
+            thread_source: Some(codex_app_server_protocol::ThreadSource::User),
+            ..Default::default()
+        },
+    };
+    let first = a.request_typed::<ThreadStartResponse>(start()).await?;
+    let second = b.request_typed::<ThreadStartResponse>(start()).await?;
+    assert_eq!(first.model_provider, "mock_provider");
+    assert_eq!(second.model_provider, "opencode-go");
+    let first = first.thread.id;
+    let second = second.thread.id;
+    let task = |source: &str, args: &[&str]| -> Result<Value> {
+        let output = daemon
+            .command()
+            .env("CODEX_THREAD_ID", source)
+            .current_dir(&home)
+            .arg("task")
+            .args(args)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let mut cursors = Vec::new();
+    for (source, target, reply, model) in [
+        (&first, &second, "Profile", &other),
+        (&second, &first, "Default", &default),
+    ] {
+        let read = task(source, &["read", target])?;
+        assert_eq!(read["thread"]["status"]["type"], "idle");
+        let sent = task(source, &["send", target, "--prompt", "Report ready"])?;
+        let turn = sent["turn"]["id"].as_str().context("accepted turn")?;
+        let wait = task(source, &["wait", target, "--timeout-seconds", "20"])?;
+        assert_eq!(wait["wake"]["turnId"], turn, "{wait}");
+        let cursor = wait["polls"][0]["cursor"].as_str().context("poll cursor")?;
+        cursors.push(format!("{target}={cursor}"));
+        let read = task(source, &["read", target])?;
+        assert_eq!(read["turnsPage"]["data"][0]["id"], turn);
+        let items = read["turnsPage"]["data"][0]["items"]
+            .as_array()
+            .context("missing items")?;
+        assert!(
+            items
+                .iter()
+                .any(|item| item["type"] == "agentMessage" && item["text"] == reply)
+        );
+        let requests = core_test_support::responses::received_responses_requests(model).await;
+        let marker = format!("<source_thread_id>{source}</source_thread_id>");
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|r| r
+                    .inputs_of_type("function_call_output")
+                    .iter()
+                    .any(|v| v["output"].as_str().is_some_and(|s| s.contains(&marker))))
+                .count(),
+            1
+        );
+    }
+    let snapshot = task(
+        "observer",
+        &[
+            "wait",
+            &second,
+            &first,
+            "--after",
+            &cursors[0],
+            "--after",
+            &cursors[1],
+            "--timeout-seconds",
+            "0",
+        ],
+    )?;
+    let polls = snapshot["polls"].as_array().context("mixed polls")?;
+    assert_eq!(polls.len(), 2, "{snapshot}");
+    assert!(
+        polls
+            .iter()
+            .all(|poll| poll["changed"] == false && poll["thread"]["status"]["type"] == "idle"),
+        "{snapshot}"
+    );
+    let explicit = daemon
+        .command()
+        .arg("--remote")
+        .arg(format!("unix://{}", alias.display()))
+        .args(["task", "read", &first])
+        .output()?;
+    ensure!(
+        explicit.status.success(),
+        "explicit remote read failed: {}",
+        String::from_utf8_lossy(&explicit.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&explicit.stdout)?["thread"]["status"]["type"],
+        "notLoaded"
+    );
+    let physical = std::fs::read_link(&alias)?;
+    b.shutdown().await?;
+    drop(server.stdin.take());
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while server.try_wait()?.is_none() {
+        ensure!(Instant::now() < deadline, "profile server failed to stop");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!alias.is_symlink());
+    assert_eq!(
+        task(&second, &["read", &first])?["thread"]["status"]["type"],
+        "idle"
+    );
+    // A wedged listener and a refused connection must not block a healthy read.
+    use std::os::unix::fs::PermissionsExt;
+    let listener = std::os::unix::net::UnixListener::bind(&physical)?;
+    std::fs::set_permissions(&physical, std::fs::Permissions::from_mode(0o600))?;
+    std::os::unix::fs::symlink(&physical, &alias)?;
+    std::fs::set_permissions(&physical, std::fs::Permissions::from_mode(0o660))?;
+    let unsafe_read = daemon.command().args(["task", "read", &first]).output()?;
+    assert!(!unsafe_read.status.success());
+    assert!(String::from_utf8_lossy(&unsafe_read.stderr).contains("unsafe profile server socket"));
+    std::fs::set_permissions(&physical, std::fs::Permissions::from_mode(0o600))?;
+    for live in [Some(listener), None] {
+        assert_eq!(
+            task(&second, &["read", &first])?["thread"]["status"]["type"],
+            "idle"
+        );
+        drop(live);
+    }
+    assert_eq!(
+        task(&second, &["read", &second])?["thread"]["status"]["type"],
+        "notLoaded"
+    );
+    std::fs::remove_file(physical)?;
+    std::fs::remove_file(alias)?;
+    a.shutdown().await?;
+    Ok(())
+}

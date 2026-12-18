@@ -551,3 +551,18 @@ fn assert_socket_path_removed(_socket_path: &Path) {
     // uds_windows uses a regular filesystem path as its rendezvous point,
     // but there is no Unix socket filesystem node to assert on.
 }
+
+#[cfg(unix)]
+#[test]
+fn socket_directory_requires_private_permissions() -> IoResult<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir()?;
+    let check = super::unix_socket::verify_socket_directory;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o750))?;
+    assert_eq!(
+        check(dir.path()).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
+    check(dir.path())
+}

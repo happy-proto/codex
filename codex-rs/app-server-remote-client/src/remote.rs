@@ -832,9 +832,10 @@ async fn connect_unix_socket_endpoint(
             )
         })?
         .map_err(|err| {
-            IoError::other(format!(
-                "failed to connect to remote app server at `{endpoint}`: {err}"
-            ))
+            IoError::new(
+                err.kind(),
+                format!("failed to connect to remote app server at `{endpoint}`: {err}"),
+            )
         })?;
     match peer_policy {
         SocketPeerPolicy::ExplicitEndpoint => {}

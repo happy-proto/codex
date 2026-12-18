@@ -320,26 +320,39 @@ async fn prepare_control_socket_path(socket_path: &Path) -> IoResult<()> {
     tokio::fs::remove_file(socket_path).await
 }
 
+#[cfg(unix)]
+pub(super) fn verify_socket_directory(path: &Path) -> IoResult<()> {
+    use std::os::unix::fs::MetadataExt;
+    let directory = std::fs::symlink_metadata(path)?;
+    if directory.is_dir()
+        && directory.uid() == unsafe { libc::geteuid() }
+        && directory.mode() & 0o777 == 0o700
+    {
+        return Ok(());
+    }
+    Err(std::io::Error::new(
+        ErrorKind::PermissionDenied,
+        "unsafe daemon socket directory",
+    ))
+}
+
 /// Return a verified local socket endpoint, independent of the advertised Unix alias.
 /// A socket bound directly at the advertised path (e.g. SSH forwarding) is not ours on Unix.
 pub fn verified_local_daemon_socket(socket_path: &Path) -> IoResult<Option<AbsolutePathBuf>> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-
         let protected = protected_socket_path(socket_path)?;
-        if std::fs::read_link(socket_path).ok().as_deref() != Some(protected.as_path()) {
-            return Ok(None);
+        match std::fs::read_link(socket_path) {
+            Ok(target) if target == protected => {}
+            Ok(_) => return Ok(None),
+            Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput) => {
+                return Ok(None);
+            }
+            Err(err) => return Err(err),
         }
-        let directory = std::fs::symlink_metadata(codex_uds::shared_daemon_socket_directory()?)?;
-        // Match the daemon's bind-time check without creating or repairing the directory.
-        if directory.is_dir()
-            && directory.uid() == unsafe { libc::geteuid() }
-            && directory.mode() & 0o777 == 0o700
-        {
-            return AbsolutePathBuf::from_absolute_path(protected).map(Some);
-        }
-        Ok(None)
+        // A matching alias in an unsafe directory must not trigger fallback.
+        verify_socket_directory(&codex_uds::shared_daemon_socket_directory()?)?;
+        AbsolutePathBuf::from_absolute_path(protected).map(Some)
     }
     #[cfg(windows)]
     {

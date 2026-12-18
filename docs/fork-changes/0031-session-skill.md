@@ -15,7 +15,8 @@ app-server RPC 执行，TUI 可以独立退出或重新连接。
 跨会话委派与 managed worktree 继续使用 `codex task`。
 
 `codex task` 默认连接当前 `CODEX_HOME` 的常驻 app-server，
-也支持显式选择 `--remote`。每条命令复用一条连接，不启动另一个 app-server。
+也支持显式选择 `--remote`。任务命令本身不启动服务。存在[独立 profile 实例](0038-profile-server.md)时，
+读取、发送和等待可按目标选择本机服务，并在同一实例复用探测时的连接。
 受限 shell 连接受保护 socket 时沿用现有命令审批流程。
 跨会话发送直接向已加载的普通目标提交带来源的回合。需要恢复时沿用上游 TUI MCP 的历史兼容重试。
 创建和发送均使用上游的 `toolOutput.kind = "delegation"` 标记。历史回放和预览复用上游解析，兼容旧版无标记委派。该标记不授予权限。
