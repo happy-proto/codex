@@ -82,7 +82,6 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
     app.chat_widget
         .generation_speeds
         .insert((main_thread, "foreground-turn".into()), foreground_record);
-    app.state_db = Some(db);
     app.refresh_parked_generation_speeds(side_thread).await;
     assert!(
         app.chat_widget

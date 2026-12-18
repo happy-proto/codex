@@ -25,11 +25,7 @@ impl App {
     }
 
     pub(super) fn refresh_live_generation_speed(&mut self) {
-        let state_db = self
-            .state_db
-            .clone()
-            .filter(|_| !self.app_server_target.uses_remote_workspace() && !self.reconnect.offline);
-        let Some(state_db) = state_db else {
+        if self.app_server_target.uses_remote_workspace() || self.reconnect.offline {
             self.chat_widget.set_live_generation_speed(None);
             if let Some(thread_id) = self
                 .passive_generation_speed_target()
@@ -41,7 +37,8 @@ impl App {
                     .set_recent_generation_speed(None);
             }
             return;
-        };
+        }
+        let state_db = self.config.sqlite_config().clone();
         let targets: Vec<_> = self
             .chat_widget
             .live_generation_speed_target()
@@ -111,10 +108,7 @@ impl App {
             tracing::info!(%thread_id, reason = "remote_workspace", "generation speed read skipped");
             return HashMap::new();
         }
-        let Some(state_db) = self.state_db.as_ref() else {
-            tracing::info!(%thread_id, reason = "storage_unavailable", "generation speed read skipped");
-            return HashMap::new();
-        };
+        let state_db = self.config.sqlite_config();
         // Optional metadata must not hold up transcript completion on a busy database.
         match tokio::time::timeout(
             Duration::from_millis(100),
@@ -174,7 +168,6 @@ mod tests {
             db.save_generation_speed(thread_id, "turn", tokens, 1_000_000, completion())
                 .await?;
         }
-        app.state_db = Some(db);
         app.refresh_generation_speeds(first).await;
         assert_eq!(
             app.chat_widget
