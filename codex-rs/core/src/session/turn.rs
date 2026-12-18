@@ -1508,7 +1508,11 @@ async fn run_hooks_and_collect_inputs(
         sess.conversation.stop_for_history_recovery().await;
         return Err(CodexErr::Io(error));
     }
-        RecordedInputs { blocked: blocked_input && accepted_user_input.is_empty(), deferred_mail_sequence },
+    Ok((
+        RecordedInputs {
+            blocked: blocked_input && accepted_user_input.is_empty(),
+            deferred_mail_sequence,
+        },
         accepted_user_input,
     ))
 }

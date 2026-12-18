@@ -227,7 +227,7 @@ pub(super) async fn maybe_start(
             Err(error) => {
                 let retry_delay = {
                     let mut state = task_session.state.lock().await;
-                    if state.shutting_down
+                    if task_session.shutting_down.is_cancelled()
                         || state.async_compaction.attempt_sequence != attempt_sequence
                     {
                         None
