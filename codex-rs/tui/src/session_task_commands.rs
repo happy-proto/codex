@@ -286,6 +286,7 @@ impl TaskClient<'_> {
                     "sandboxPolicy": sandbox_policy,
                     "toolOutput": {
                         "name": tool,
+                        "kind": "delegation",
                         "namespace": crate::dynamic_tools::NAMESPACE,
                         "output": prompt,
                         "retain": true
