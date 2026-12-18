@@ -1,0 +1,32 @@
+name: 准备 Code Mode 沙箱 V8
+description: 优先使用上游校验过的预编译库与绑定，失败时从源码构建完整的一对。
+inputs:
+  target:
+    description: Rust 目标平台
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: 下载并校验上游沙箱库和绑定
+      id: prebuilt
+      continue-on-error: true
+      uses: ./.github/actions/setup-rusty-v8
+      with:
+        target: ${{ inputs.target }}
+    - name: 记录压缩包摘要供 Cargo 跟踪
+      if: steps.prebuilt.outcome == 'success'
+      shell: bash
+      run: |
+        set -euo pipefail
+        digest="$(shasum -a 256 "$RUSTY_V8_ARCHIVE" | cut -d ' ' -f 1)"
+        echo "RUSTY_V8_ARCHIVE_SHA256=$digest" >> "$GITHUB_ENV"
+    - name: 预编译产物不可用，安装 Bazelisk
+      if: steps.prebuilt.outcome == 'failure'
+      shell: bash
+      run: sh scripts/fork/setup-bazel.sh
+    - name: 从源码构建沙箱库和绑定
+      if: steps.prebuilt.outcome == 'failure'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: python3 codex-rs/scripts/build_cargo_v8.py "$TARGET"
