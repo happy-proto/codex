@@ -255,29 +255,62 @@ impl StateRuntime {
         turn_id: &str,
         observed_turn_start_ms: i64,
     ) -> anyhow::Result<Option<f64>> {
-        // Wall time is only a reporter heartbeat, never the rolling sampling clock.
-        let now_ms = chrono::Utc::now().timestamp_millis();
-        let speed = sqlx::query_scalar::<_, Option<f64>>(
-            "SELECT speed FROM (
+        read_live_generation_speed(
+            self.pool.as_ref(),
+            thread_id,
+            turn_id,
+            observed_turn_start_ms,
+        )
+        .await
+    }
+}
+
+impl crate::SqliteConfig {
+    /// Query optional local metrics without starting a second state runtime.
+    pub async fn live_generation_speed(
+        &self,
+        thread_id: ThreadId,
+        turn_id: &str,
+        observed_turn_start_ms: i64,
+    ) -> anyhow::Result<Option<f64>> {
+        let pool = self
+            .open_read_only_pool(
+                &self.state_db_path(),
+                Some(std::time::Duration::from_millis(20)),
+            )
+            .await?;
+        read_live_generation_speed(&pool, thread_id, turn_id, observed_turn_start_ms).await
+    }
+}
+
+async fn read_live_generation_speed(
+    pool: &SqlitePool,
+    thread_id: ThreadId,
+    turn_id: &str,
+    observed_turn_start_ms: i64,
+) -> anyhow::Result<Option<f64>> {
+    // Wall time is only a reporter heartbeat, never the rolling sampling clock.
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let speed = sqlx::query_scalar::<_, Option<f64>>(
+        "SELECT speed FROM (
                SELECT * FROM fork_live_generation_speeds_v1
                UNION ALL SELECT * FROM fork_ephemeral_live_generation_speeds_v1
              ) WHERE thread_id = ? AND turn_id = ?
              AND updated_at_ms BETWEEN ? AND ?",
-        )
-        .bind(thread_id.to_string())
-        .bind(turn_id)
-        // A failed reset must not expose a still-fresh pre-crash row on WAL readers.
-        .bind(
-            now_ms
-                .saturating_sub(3000)
-                .max(observed_turn_start_ms.saturating_add(1)),
-        )
-        .bind(now_ms)
-        .fetch_optional(self.pool.as_ref())
-        .await?
-        .flatten();
-        Ok(speed.filter(|speed| speed.is_finite() && *speed >= 0.0))
-    }
+    )
+    .bind(thread_id.to_string())
+    .bind(turn_id)
+    // A failed reset must not expose a still-fresh pre-crash row on WAL readers.
+    .bind(
+        now_ms
+            .saturating_sub(3000)
+            .max(observed_turn_start_ms.saturating_add(1)),
+    )
+    .bind(now_ms)
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    Ok(speed.filter(|speed| speed.is_finite() && *speed >= 0.0))
 }
 
 impl GenerationSpeedWriter<'_> {
@@ -363,36 +396,59 @@ impl StateRuntime {
         &self,
         thread_id: ThreadId,
     ) -> anyhow::Result<HashMap<String, GenerationSpeedRecord>> {
-        let rows = sqlx::query(
-            "SELECT turn_id, output_tokens, request_duration_us, started_at, completed_at, duration_ms
+        read_generation_speeds(self.pool.as_ref(), thread_id).await
+    }
+}
+
+impl crate::SqliteConfig {
+    /// Query optional local metrics without starting a second state runtime.
+    pub async fn generation_speeds(
+        &self,
+        thread_id: ThreadId,
+    ) -> anyhow::Result<HashMap<String, GenerationSpeedRecord>> {
+        let pool = self
+            .open_read_only_pool(
+                &self.state_db_path(),
+                Some(std::time::Duration::from_millis(20)),
+            )
+            .await?;
+        read_generation_speeds(&pool, thread_id).await
+    }
+}
+
+async fn read_generation_speeds(
+    pool: &SqlitePool,
+    thread_id: ThreadId,
+) -> anyhow::Result<HashMap<String, GenerationSpeedRecord>> {
+    let rows = sqlx::query(
+        "SELECT turn_id, output_tokens, request_duration_us, started_at, completed_at, duration_ms
              FROM (
                SELECT * FROM fork_generation_speeds_v1
                UNION ALL SELECT * FROM fork_ephemeral_generation_speeds_v1
              ) WHERE thread_id = ?",
-        )
-        .bind(thread_id.to_string())
-        .fetch_all(self.pool.as_ref())
-        .await?;
-        let mut speeds = HashMap::with_capacity(rows.len());
-        for row in rows {
-            let output_tokens: i64 = row.try_get("output_tokens")?;
-            let duration_us: i64 = row.try_get("request_duration_us")?;
-            if output_tokens > 0 && duration_us > 0 {
-                speeds.insert(
-                    row.try_get("turn_id")?,
-                    GenerationSpeedRecord::new(
-                        output_tokens as f64 * 1_000_000.0 / duration_us as f64,
-                        GenerationSpeedCompletion {
-                            started_at: row.try_get("started_at")?,
-                            completed_at: row.try_get("completed_at")?,
-                            duration_ms: row.try_get("duration_ms")?,
-                        },
-                    ),
-                );
-            }
+    )
+    .bind(thread_id.to_string())
+    .fetch_all(pool)
+    .await?;
+    let mut speeds = HashMap::with_capacity(rows.len());
+    for row in rows {
+        let output_tokens: i64 = row.try_get("output_tokens")?;
+        let duration_us: i64 = row.try_get("request_duration_us")?;
+        if output_tokens > 0 && duration_us > 0 {
+            speeds.insert(
+                row.try_get("turn_id")?,
+                GenerationSpeedRecord::new(
+                    output_tokens as f64 * 1_000_000.0 / duration_us as f64,
+                    GenerationSpeedCompletion {
+                        started_at: row.try_get("started_at")?,
+                        completed_at: row.try_get("completed_at")?,
+                        duration_ms: row.try_get("duration_ms")?,
+                    },
+                ),
+            );
         }
-        Ok(speeds)
     }
+    Ok(speeds)
 }
 
 #[cfg(test)]
@@ -470,7 +526,7 @@ mod tests {
         writer
             .upsert_thread(&test_thread_metadata(&home, thread_id, home.clone()))
             .await?;
-        let reader = StateRuntime::init(config, "test".into()).await?;
+        let reader = config;
         writer
             .start_live_generation_speed(thread_id, "turn", "old")
             .await?;
