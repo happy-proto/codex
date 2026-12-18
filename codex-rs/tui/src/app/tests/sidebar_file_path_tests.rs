@@ -488,6 +488,7 @@ async fn parking_preserves_link_rows_under_the_current_preview_policy() -> Resul
                 &mut frame,
                 &app.local_settings,
                 &app.keymap,
+                &crate::tui::FrameRequester::test_dummy(),
                 /*watch_only*/ true,
             );
             let parked = buffer_text(frame.buffer);
