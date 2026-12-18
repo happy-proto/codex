@@ -195,6 +195,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
                 side_thread.to_string(),
                 "side-turn".into(),
                 ThreadItemPayload::AgentMessage {
+                    file_environment: None,
                     id: "side-answer".into(),
                     text: "live background answer\nfinal background answer".into(),
                     phase: None,
