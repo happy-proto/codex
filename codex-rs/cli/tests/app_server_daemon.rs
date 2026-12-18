@@ -873,6 +873,14 @@ async fn task_read_and_send_to_an_empty_thread_by_id() -> Result<()> {
             assert_eq!(turn["status"], "completed", "{turn:#}");
             let items = turn["items"].as_array().context("completed turn items")?;
             assert!(
+                items.iter().any(|item| {
+                    item["type"] == "functionCallOutput"
+                        && item["name"] == "send_message_to_thread"
+                        && item["kind"] == "delegation"
+                }),
+                "{turn:#}"
+            );
+            assert!(
                 items
                     .iter()
                     .any(|item| item["type"] == "agentMessage" && item["text"] == "Ready"),
