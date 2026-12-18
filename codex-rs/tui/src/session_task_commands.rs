@@ -25,6 +25,7 @@ use color_eyre::eyre::WrapErr;
 use color_eyre::eyre::eyre;
 use serde_json::Value;
 use serde_json::json;
+use std::collections::HashMap;
 use std::time::Duration;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -129,6 +130,27 @@ pub async fn run_session_task_command(
             RemoteAppServerEndpoint::UnixSocket { socket_path }
         }
     };
+    #[cfg(unix)]
+    if implicit {
+        let targets = route_targets(&command);
+        if !targets.is_empty() || matches!(command, SessionTaskCommand::Create { .. }) {
+            let sockets = crate::profile_server::sockets(find_codex_home()?.as_path())?;
+            if !sockets.is_empty() {
+                return run_routed(command, endpoint, sockets).await;
+            }
+        }
+    }
+    let app = connect(endpoint, implicit).await?;
+    let mut client = TaskClient::new(&app, implicit);
+    let result = client.execute(command).await;
+    let _ = app.shutdown().await;
+    result
+}
+
+async fn connect(
+    endpoint: RemoteAppServerEndpoint,
+    implicit: bool,
+) -> Result<RemoteAppServerClient> {
     let args = RemoteAppServerConnectArgs {
         endpoint,
         client_name: "codex-task".to_string(),
@@ -147,21 +169,187 @@ pub async fn run_session_task_command(
     };
     #[cfg(not(windows))]
     let connection = RemoteAppServerClient::connect(args).await;
-    let app = connection.wrap_err_with(|| {
+    connection.wrap_err_with(|| {
         if implicit {
             "could not reach the shared app-server; start the daemon or specify --remote"
         } else {
             "could not reach the selected app-server"
         }
-    })?;
-    let mut client = TaskClient {
-        app: &app,
-        request_id: 0,
-        local_daemon: implicit,
+    })
+}
+
+#[cfg(unix)]
+fn route_targets(command: &SessionTaskCommand) -> &[String] {
+    match command {
+        SessionTaskCommand::Read { thread_id, .. } | SessionTaskCommand::Send { thread_id, .. } => {
+            std::slice::from_ref(thread_id)
+        }
+        SessionTaskCommand::Wait { thread_ids, .. } => thread_ids.as_slice(),
+        _ => &[],
+    }
+}
+
+#[cfg(unix)]
+async fn loaded(app: &RemoteAppServerClient) -> Result<Vec<String>> {
+    let mut client = TaskClient::new(app, true);
+    let mut cursor = None;
+    let mut ids = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        let page: codex_app_server_protocol::ThreadLoadedListResponse = serde_json::from_value(
+            client
+                .rpc("thread/loaded/list", json!({"cursor": cursor}))
+                .await?,
+        )?;
+        ids.extend(page.data);
+        let Some(next) = page.next_cursor else {
+            return Ok(ids);
+        };
+        if !seen.insert(next.clone()) {
+            return Err(eyre!("repeated thread/loaded/list cursor"));
+        }
+        cursor = Some(next);
+    }
+}
+
+#[cfg(unix)]
+fn owner(pages: &[Vec<String>], target: &str) -> Result<Option<usize>> {
+    let mut matches = pages.iter().enumerate().filter_map(|(i, page)| {
+        page.iter()
+            .any(|id| id == target || same_thread_id(id, target))
+            .then_some(i)
+    });
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err(eyre!(
+            "thread {target} is loaded on multiple local servers; specify --remote"
+        ));
+    }
+    Ok(first)
+}
+
+// Only discovery is retriable. Keep each probed connection through turn/start:
+// reconnecting by path after a lost reply could deliver the same message twice.
+#[cfg(unix)]
+async fn run_routed(
+    command: SessionTaskCommand,
+    default: RemoteAppServerEndpoint,
+    sockets: Vec<codex_utils_absolute_path::AbsolutePathBuf>,
+) -> Result<Value> {
+    let home = find_codex_home()?.as_path().canonicalize()?;
+    let RemoteAppServerEndpoint::UnixSocket { socket_path } = default else {
+        return Err(eyre!("expected a local app-server socket"));
     };
-    let result = client.execute(command).await;
-    // Closing this connection does not shut down the shared app-server.
-    let _ = app.shutdown().await;
+    // A forward at the default address is not an implicitly trusted local peer.
+    let shared = codex_app_server_client::verified_local_daemon_socket(socket_path.as_path())?;
+    let endpoints = shared.iter().cloned().chain(sockets);
+    let probes = futures::future::join_all(endpoints.map(|socket_path| {
+        let home = &home;
+        async move {
+            let endpoint = RemoteAppServerEndpoint::UnixSocket { socket_path };
+            let app =
+                match tokio::time::timeout(Duration::from_secs(3), connect(endpoint, true)).await {
+                    Ok(Ok(app)) => app,
+                    Ok(Err(err))
+                        if err.chain().any(|cause| {
+                            cause.downcast_ref::<std::io::Error>().is_some_and(|e| {
+                                matches!(
+                                    e.kind(),
+                                    std::io::ErrorKind::ConnectionRefused
+                                        | std::io::ErrorKind::NotFound
+                                )
+                            })
+                        }) =>
+                    {
+                        return Ok(None);
+                    }
+                    Ok(Err(err)) => return Err(err),
+                    Err(_) => return Err(eyre!("local server connection timed out")),
+                };
+            if app
+                .codex_home()
+                .and_then(|path| std::fs::canonicalize(path).ok())
+                .as_ref()
+                != Some(home)
+            {
+                return Err(eyre!("local server reported a different CODEX_HOME"));
+            }
+            let page = tokio::time::timeout(Duration::from_secs(3), loaded(&app))
+                .await
+                .map_err(|_| eyre!("local server discovery timed out"))??;
+            Ok(Some((app, page)))
+        }
+    }))
+    .await;
+    let mut apps = Vec::new();
+    let mut pages = Vec::new();
+    let mut fallback = None;
+    let mut incomplete = None;
+    for (index, probe) in probes.into_iter().enumerate() {
+        let (app, page) = match probe {
+            Ok(Some(pair)) => pair,
+            Ok(None) => continue,
+            Err(err) => {
+                incomplete = Some(err);
+                continue;
+            }
+        };
+        if index == 0 && shared.is_some() {
+            fallback = Some(0);
+        }
+        pages.push(page);
+        apps.push(app);
+    }
+    let result = async {
+        // Creating a child resumes the source. Do it on its owning server.
+        let source;
+        let targets = if matches!(command, SessionTaskCommand::Create { .. }) {
+            source = current_thread()?;
+            std::slice::from_ref(&source)
+        } else {
+            route_targets(&command)
+        };
+        let mut routes = HashMap::new();
+        let mut first = None;
+        let mut loaded_target = false;
+        for target in targets {
+            let found = owner(&pages, target)?;
+            // Partial discovery only permits reads of positively located targets.
+            if let Some(err) = incomplete.as_ref()
+                && (found.is_none()
+                    || !matches!(
+                        command,
+                        SessionTaskCommand::Read { .. } | SessionTaskCommand::Wait { .. }
+                    ))
+            {
+                return Err(eyre!("incomplete local server discovery: {err:#}"));
+            }
+            let index = found.or(fallback).ok_or_else(|| {
+                eyre!("no loaded target and the shared app-server is unavailable")
+            })?;
+            if first.is_none() {
+                first = Some(index);
+                loaded_target = found.is_some();
+            }
+            routes.insert(
+                target.clone(),
+                AppServerRequestHandle::Remote(apps[index].request_handle()),
+            );
+        }
+        let mut client =
+            TaskClient::new(&apps[first.ok_or_else(|| eyre!("missing target"))?], true);
+        client.routes = routes;
+        client.loaded_target = loaded_target;
+        if matches!(&command, SessionTaskCommand::Send { .. }) {
+            let source = current_thread()?;
+            if let Some(index) = owner(&pages, &source)? {
+                client.source = Some(&apps[index]);
+            }
+        }
+        client.execute(command).await
+    }
+    .await;
+    futures::future::join_all(apps.into_iter().map(RemoteAppServerClient::shutdown)).await;
     result
 }
 
@@ -169,9 +357,23 @@ struct TaskClient<'a> {
     app: &'a RemoteAppServerClient,
     request_id: i64,
     local_daemon: bool,
+    routes: HashMap<String, AppServerRequestHandle>,
+    source: Option<&'a RemoteAppServerClient>,
+    loaded_target: bool,
 }
 
 impl TaskClient<'_> {
+    fn new(app: &RemoteAppServerClient, local_daemon: bool) -> TaskClient<'_> {
+        TaskClient {
+            app,
+            request_id: 0,
+            local_daemon,
+            routes: HashMap::new(),
+            source: None,
+            loaded_target: false,
+        }
+    }
+
     fn handle(&self) -> AppServerRequestHandle {
         AppServerRequestHandle::Remote(self.app.request_handle())
     }
@@ -240,6 +442,7 @@ impl TaskClient<'_> {
             Default::default(),
             updates,
             None,
+            &self.routes,
         )
         .await
         .map_err(|error| eyre!("{error}"))
@@ -378,7 +581,11 @@ impl TaskClient<'_> {
                 }
                 let prompt =
                     prepare_delegated_prompt(&source, &prompt).map_err(|err| eyre!(err))?;
-                self.read(&source).await?;
+                if let Some(app) = self.source {
+                    TaskClient::new(app, true).read(&source).await?;
+                } else {
+                    self.read(&source).await?;
+                }
                 let target =
                     serde_json::from_value::<ThreadReadResponse>(self.read(&thread_id).await?)?
                         .thread;
@@ -389,6 +596,11 @@ impl TaskClient<'_> {
                         ThreadStatus::Idle | ThreadStatus::Active { .. }
                     )
                 {
+                    if self.loaded_target {
+                        return Err(eyre!(
+                            "target is no longer available for delegation; inspect its status before retrying"
+                        ));
+                    }
                     resume_delegation_target(&self.handle(), &thread_id, /*config*/ None)
                         .await
                         .map_err(|err| eyre!(err))?;
@@ -644,6 +856,48 @@ mod tests {
     struct TaskCli {
         #[command(subcommand)]
         task: SessionTaskCommand,
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn registry_ignores_unverified_sockets_and_foreign_directories() -> std::io::Result<()> {
+        use std::os::unix::fs::DirBuilderExt;
+        use std::os::unix::fs::symlink;
+        use std::os::unix::net::UnixListener;
+        let home = tempfile::tempdir_in("/tmp")?;
+        let path = home.path().join("profile-servers");
+        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
+        let alias = path.join(format!("{}.sock", Uuid::new_v4()));
+        let _listener = UnixListener::bind(&alias)?;
+        assert!(crate::profile_server::sockets(home.path())?.is_empty());
+        let link = path.join(format!("{}.sock", Uuid::new_v4()));
+        symlink(&alias, &link)?;
+        assert!(crate::profile_server::sockets(home.path())?.is_empty());
+        let other = tempfile::tempdir()?;
+        symlink(&path, other.path().join("profile-servers"))?;
+        assert!(crate::profile_server::sockets(other.path()).is_err());
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o300))?;
+        let result = crate::profile_server::sockets(home.path());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
+        assert_eq!(
+            result.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn routing_requires_a_unique_loaded_owner() {
+        let pages = vec![
+            vec!["a".into(), "shared".into()],
+            vec!["b".into(), "shared".into()],
+        ];
+        assert_eq!(owner(&pages, "a").unwrap(), Some(0));
+        assert_eq!(owner(&pages, "b").unwrap(), Some(1));
+        assert_eq!(owner(&pages, "unknown").unwrap(), None);
+        assert!(owner(&pages, "shared").is_err());
     }
 
     #[test]
