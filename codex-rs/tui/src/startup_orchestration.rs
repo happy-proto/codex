@@ -840,6 +840,23 @@ pub(super) async fn run_main_inner(
         app_server_target = AppServerTarget::Embedded;
         daemon_exclusion = Some("daemon feature settings");
     }
+    #[cfg(unix)]
+    let profile_server = if implicit_connection
+        && daemon_exclusion == Some("--profile")
+        && app_server_target == AppServerTarget::Embedded
+        && !cli.oss
+        && !cli.bypass_hook_trust
+    {
+        crate::profile_server::ProfileServer::launch(
+            &cli,
+            &codex_home,
+            config.cwd.as_path(),
+            &mut app_server_target,
+        )
+        .await?
+    } else {
+        None
+    };
     // Resolve fallback before creating HTTP clients. Native Cloud has its own transport.
     let connect_now = matches!(
         app_server_target,
@@ -878,7 +895,7 @@ pub(super) async fn run_main_inner(
         .or(compatibility_warning)
         .or_else(|| {
             daemon_exclusion
-            .filter(|_| auto_start_daemon)
+            .filter(|_| auto_start_daemon && app_server_target == AppServerTarget::Embedded)
             .map(|reason| {
                 format!(
                     "Running without the shared background server: {reason} requires embedded mode."
@@ -1243,6 +1260,10 @@ pub(super) async fn run_main_inner(
     .await
     .map_err(startup_io_error);
 
+    #[cfg(unix)]
+    if let Some(server) = profile_server {
+        server.stop().await;
+    }
     if let Some(worktree) = managed_worktree.as_ref() {
         worktree.report_startup_failure();
     }

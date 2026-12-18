@@ -312,6 +312,7 @@ pub(crate) async fn execute(
         features,
         status_updates,
         app_event_tx,
+        &HashMap::new(),
     )
     .await
     .and_then(success_response)
@@ -336,6 +337,7 @@ pub(crate) async fn execute_inner(
     features: Features,
     mut status_updates: broadcast::Receiver<ThreadStatusChangedNotification>,
     app_event_tx: Option<&AppEventSender>,
+    wait_routes: &HashMap<String, AppServerRequestHandle>,
 ) -> Result<Value, String> {
     let mcp_config = thread_start_params.config.as_ref().and_then(|overrides| {
         let key = format!("mcp_servers.{NAMESPACE}");
@@ -851,13 +853,14 @@ pub(crate) async fn execute_inner(
                 let mut errors = Vec::new();
                 let mut wake = None;
                 for (index, target) in arguments.targets.iter().enumerate() {
+                    let handle = wait_routes.get(&target.thread_id).unwrap_or(&handle);
                     let now = Instant::now();
                     let target_deadline = now
                         + snapshot_deadline.saturating_duration_since(now)
                             / (arguments.targets.len() - index) as u32;
                     match tokio::time::timeout_at(
                         target_deadline,
-                        read_thread(&handle, &target.thread_id),
+                        read_thread(handle, &target.thread_id),
                     )
                     .await
                     {
@@ -889,7 +892,7 @@ pub(crate) async fn execute_inner(
                                 {
                                     tokio::time::timeout_at(
                                         target_deadline,
-                                        request::<ThreadReadResponse>(&handle, |request_id| {
+                                        request::<ThreadReadResponse>(handle, |request_id| {
                                             ClientRequest::ThreadRead {
                                                 request_id,
                                                 params: ThreadReadParams {
@@ -909,7 +912,7 @@ pub(crate) async fn execute_inner(
                             let latest_items = if let Some(turn) = &latest_turn {
                                 tokio::time::timeout_at(
                                     target_deadline,
-                                    request::<ThreadItemsListResponse>(&handle, |request_id| {
+                                    request::<ThreadItemsListResponse>(handle, |request_id| {
                                         ClientRequest::ThreadItemsList {
                                             request_id,
                                             params: ThreadItemsListParams {
