@@ -61,7 +61,10 @@ pub async fn load_managed_requirements_with_layers(
             &user_file,
             None,
             overrides.ignore_user_config,
-            strict_config,
+            super::LayerOptions {
+                strict_config,
+                feature_policy: overrides.feature_policy,
+            },
         )
         .await?;
         super::cloud_policy_selection(&user_layer.config, &[])?.apply(&mut bundle);
