@@ -615,9 +615,12 @@ impl SidePaneLayout {
             height: area.height - bottom_height,
             ..area
         };
-        crate::markdown_render::preferences::with_visible_local_paths(|| {
-            view.render_passive(transcript, frame.buffer, &peer.transcript_cells, 0);
-        });
+        view.render_passive(
+            transcript,
+            frame.buffer,
+            &peer.transcript_cells,
+            /*inset*/ 0,
+        );
         frame.image_placements.extend(view.image_placements());
         if bottom_height > 0 {
             bottom.render(
