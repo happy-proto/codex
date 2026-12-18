@@ -5353,6 +5353,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
                 parent.to_string(),
                 turn.into(),
                 ThreadItemPayload::AgentMessage {
+                    file_environment: None,
                     id: "after-command".into(),
                     text: "Command finished.".into(),
                     phase: None,
