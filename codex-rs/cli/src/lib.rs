@@ -762,6 +762,14 @@ struct LogoutCommand {
 
 #[derive(Debug, Parser)]
 struct AppServerCommand {
+    /// Load the named user profile for a standalone server.
+    #[arg(long = "profile", short = 'p')]
+    server_profile: Option<ProfileV2Name>,
+
+    #[cfg(unix)]
+    #[arg(long, hide = true, requires = "server_profile")]
+    exit_on_parent_close: bool,
+
     #[command(flatten)]
     server_startup: codex_utils_cli::ServerStartupOptions,
 
@@ -1578,6 +1586,9 @@ async fn dispatch_cli(
         }
         Some(Subcommand::AppServer(app_server_cli)) => {
             let AppServerCommand {
+                server_profile,
+                #[cfg(unix)]
+                exit_on_parent_close,
                 server_startup,
                 startup_config,
                 cloud_skills_snapshot,
@@ -1607,7 +1618,11 @@ async fn dispatch_cli(
                 root_remote_auth_token_env.as_deref(),
                 subcommand.as_ref(),
             )?;
-            let loader_overrides = LoaderOverrides::default();
+            anyhow::ensure!(
+                server_profile.is_none() || (subcommand.is_none() && !managed_daemon),
+                "app-server --profile requires a standalone server"
+            );
+            let loader_overrides = loader_overrides_for_profile(server_profile.as_ref())?;
             if startup_config.print_startup_config || startup_config.startup_oauth {
                 anyhow::ensure!(
                     subcommand.is_none(),
@@ -1631,6 +1646,17 @@ async fn dispatch_cli(
                     } else {
                         listen
                     };
+                    #[cfg(unix)]
+                    if exit_on_parent_close {
+                        anyhow::ensure!(
+                            matches!(
+                                &transport,
+                                codex_app_server::AppServerTransport::UnixSocket { .. }
+                            ),
+                            "--exit-on-parent-close requires a Unix listener"
+                        );
+                        watch_profile_parent()?;
+                    }
                     let auth = auth.try_into_settings()?;
                     if managed_daemon
                         && matches!(
@@ -2831,6 +2857,27 @@ async fn print_app_server_remote_control_output(
     Ok(())
 }
 
+// The TUI alone holds the write end. EOF also covers crashes and SIGKILL.
+#[cfg(unix)]
+fn watch_profile_parent() -> std::io::Result<()> {
+    use std::io::Read;
+    std::thread::Builder::new()
+        .name("profile-parent".into())
+        .spawn(|| {
+            let _ = std::io::stdin().read(&mut [0u8]);
+            // The server drains on the first TERM and forces shutdown on the second.
+            for seconds in [8, 2] {
+                // SAFETY: only signal this process, never a PID from a file.
+                unsafe {
+                    libc::kill(libc::getpid(), libc::SIGTERM);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(seconds));
+            }
+            std::process::exit(1);
+        })?;
+    Ok(())
+}
+
 async fn run_interactive_tui(
     mut interactive: TuiCli,
     remote: Option<String>,
@@ -3720,6 +3767,19 @@ enabled = true
             unreachable!()
         };
         app_server
+    }
+
+    #[test]
+    fn standalone_server_accepts_a_named_profile() {
+        let server = app_server_from_args(&[
+            "codex",
+            "app-server",
+            "--profile",
+            "opencode-go",
+            "--listen",
+            "unix:///tmp/example.sock",
+        ]);
+        assert_eq!(server.server_profile.unwrap().to_string(), "opencode-go");
     }
 
     fn default_app_server_socket_path() -> AbsolutePathBuf {

@@ -211,6 +211,8 @@ pub(crate) mod onboarding;
 mod open_in_codex;
 mod oss_selection;
 mod pager_overlay;
+#[cfg(unix)]
+mod profile_server;
 mod projectless;
 mod render;
 mod resume_permissions;
