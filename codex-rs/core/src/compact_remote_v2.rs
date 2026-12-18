@@ -1877,6 +1877,7 @@ mod tests {
     async fn foreground_compaction_missing_output_remains_terminal() {
         let (sess, turn, _) = crate::session::tests::make_session_and_context_with_rx().await;
         let stream = response_stream(vec![Ok(ResponseEvent::Completed {
+            interrupted: false,
             response_id: "resp-compact".into(),
             token_usage: None,
             usage_metadata: None,
