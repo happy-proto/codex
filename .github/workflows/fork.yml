@@ -162,8 +162,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libcap-dev libasound2-dev clang libclang-dev llvm
-      - name: 安装 Bazelisk
-        run: sh scripts/fork/setup-bazel.sh
+      - name: 准备平台包所需的沙箱 V8
+        uses: ./.github/actions/fork-v8
+        with:
+          target: ${{ matrix.target }}
       - name: 构建、验证并归档平台包
         id: package
         env:
@@ -282,22 +284,19 @@ jobs:
           cache-bin: false
           shared-key: fork-build-linux-v1-downloads
           save-if: false
-      - name: 安装 Bazelisk
-        run: sh scripts/fork/setup-bazel.sh
-      - name: 配置并校验测试所需的 V8 产物
-        env:
-          CODEX_REPO_ROOT: ${{ github.workspace }}
-        run: |
-          PYTHONPATH=scripts python3 - <<'PY'
-          import os
-          from pathlib import Path
-          from codex_package.v8 import cargo_v8_env
-
-          env = cargo_v8_env("x86_64-unknown-linux-gnu")
-          with Path(os.environ["GITHUB_ENV"]).open("a") as output:
-              for name, value in env.items():
-                  output.write(f"{name}={value}\n")
-          PY
+      - name: 准备 core 集成测试所需的沙箱 V8
+        if: matrix.profile == 'ci-test'
+        uses: ./.github/actions/fork-v8
+        with:
+          target: x86_64-unknown-linux-gnu
+      - name: 构建 core 集成测试所需的 code mode host
+        if: ${{ matrix.profile == 'ci-test' }}
+        working-directory: codex-rs
+        run: ../scripts/fork/cargo-observed.sh build --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-code-mode-host
+      - name: 验证实际链接的 V8 已启用沙箱
+        if: matrix.profile == 'ci-test' && !inputs.core_test_filter && !inputs.tui_test_filter
+        working-directory: codex-rs
+        run: ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-code-mode-runtime --lib linked_v8_has_sandbox_enabled
       - name: 验证包版本解析与源码构建回退
         if: matrix.profile == 'release'
         working-directory: codex-rs
@@ -413,10 +412,6 @@ jobs:
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-core --lib config::fork_automation
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-app-server --test all skills_list_runtime_enable_refreshes_fork_system_skill_cache
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-app-server --test all thread_turns_list_returns_empty_page_for_unmaterialized_loaded_thread
-      - name: 构建 core 集成测试所需的 code mode host
-        if: ${{ matrix.profile == 'ci-test' }}
-        working-directory: codex-rs
-        run: ../scripts/fork/cargo-observed.sh build --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-code-mode-host
       - name: 验证显式 skill 的初始调用与 steer 注入
         if: ${{ matrix.profile == 'ci-test' && !inputs.tui_test_filter && !inputs.core_test_filter }}
         working-directory: codex-rs
