@@ -26,9 +26,14 @@ hardened runtime 签名并保留上游 entitlements。打包前检查 ARM64 架�
 签名后计算归档摘要；Linux 包在 CI 执行运行与安装契约验收。
 macOS 包的真实运行验收使用目标系统，不能以 Linux 静态校验替代；工具链和 SDK 更新后
 需验证 CLI、code-mode host、app-server、V8 工具调用和终端会话行为。
-测试与平台包构建均通过 scripts/fork/setup-bazel.sh 校验并安装 Bazelisk，
-复用上游 cargo_v8_env 按目标平台构建配套的沙箱 V8 静态库和 Rust 绑定，
-不能依赖 rusty_v8 默认的 denoland 下载地址。
+平台包与 ci-test 通过 [fork-v8](../../.github/actions/fork-v8/action.yml) 优先使用
+OpenAI 发布的 ptrcomp_sandbox_release 静态库与 Rust 绑定。上游 setup-rusty-v8
+根据仓库固定的清单摘要验证两个文件，fork 额外向 Cargo 传入压缩包 SHA-256。
+下载或校验失败时丢弃该选择，安装 Bazelisk 并由 build_cargo_v8.py 从源码生成整对产物。
+不得混用不同平台、版本或沙箱选项的库和绑定。release 测试与纯 TUI 定向任务跳过 V8，
+定向 core 和完整 ci-test 在运行集成测试前构建 host。
+同步时核对上游预编译清单与 Cargo 依赖版本，验证 code-mode-runtime 的
+linked_v8_has_sandbox_enabled 和 code-mode-host 的 stdio 测试。
 Linux 测试 runner 安装系统 bubblewrap，并按上游 CI 配置非特权 user namespace；
 测试开始前验证沙箱可启动，确保受限文件写入测试不会因缺少运行依赖而失败。
 macOS 不使用固定证书或签名 Secrets，不提供 Apple 公证或 Gatekeeper 信任。
