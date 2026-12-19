@@ -33,3 +33,5 @@ steer 中显式调用 skill 时，补充消息进入上下文，但 skill 正文
 只修复 steer 路径遗漏，不扩展到 skill 名称大小写、点号或 compaction 后调用状态。
 测试保留流式响应门控，不能仅证明提示里出现 skill 名称。
 上游关联：[Issue #23454](https://github.com/openai/codex/issues/23454)、[Issue #47011](https://github.com/openai/codex/issues/47011)；历史讨论：[PR #19](https://github.com/happy-proto/codex/pull/19)。
+
+通过 [输入记录](../../codex-rs/core/src/session/turn_recording.rs) 返回 hook 接受的用户输入，采样循环只对这批内容解析显式技能。
