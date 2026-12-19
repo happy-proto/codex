@@ -7,6 +7,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: 为上游 V8 脚本选择 uv 管理的 Python
+      shell: bash
+      run: |
+        set -euo pipefail
+        python_path="$(uv python find --managed-python 3.15)"
+        dirname "$python_path" >> "$GITHUB_PATH"
     - name: 下载并校验上游沙箱库和绑定
       id: prebuilt
       continue-on-error: true
