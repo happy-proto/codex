@@ -18,6 +18,20 @@ import release
 
 
 class VersionTests(unittest.TestCase):
+    def test_config_schema_references_resolve(self):
+        root = Path(__file__).resolve().parents[2]
+        schema = json.loads((root / "codex-rs/core/config.schema.json").read_text())
+        pending = [schema]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, list):
+                pending.extend(node)
+            elif isinstance(node, dict):
+                pending.extend(node.values())
+                ref = node.get("$ref", "")
+                if ref.startswith("#/definitions/"):
+                    self.assertIn(ref.removeprefix("#/definitions/"), schema["definitions"])
+
     def test_repository_workspace_versions_match_lockfile(self):
         root = Path(__file__).resolve().parents[2] / "codex-rs"
         workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
