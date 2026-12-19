@@ -95,6 +95,7 @@ async fn split_links(remote: Option<PaneFocus>) -> Result<SplitLinks> {
     app.local_settings.tui.copy_on_select = codex_config::types::CopyOnSelect::Never;
     boxed_future!(app.handle_tui_event(&mut tui, &mut server, TuiEvent::Draw)).await?;
     let frame = side_frame(&mut app, &mut tui, size)?;
+    let frame = crate::terminal_hyperlinks::strip_osc8(&frame);
     let (column, row) = frame
         .lines()
         .enumerate()
@@ -256,7 +257,10 @@ async fn file_labels_follow_the_source_workspace_in_both_panes() -> Result<()> {
             }
             boxed_future!(app.handle_tui_event(&mut tui, &mut server, TuiEvent::Draw)).await?;
             let screen = side_frame(&mut app, &mut tui, size)?;
-            assert!(screen.contains("First file"), "{screen}");
+            assert!(
+                crate::terminal_hyperlinks::strip_osc8(&screen).contains("First file"),
+                "{screen}"
+            );
             assert_eq!(
                 screen.contains("first.md"),
                 remote == PaneFocus::Main,

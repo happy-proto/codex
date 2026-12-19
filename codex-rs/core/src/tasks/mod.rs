@@ -320,24 +320,6 @@ impl Session {
             .set_turn_started_at_unix_ms(turn_started_at_unix_ms);
         let token_usage_at_turn_start = self.total_token_usage().await.unwrap_or_default();
 
-        let generation_speed_reporter = if task_kind == TaskKind::Regular
-            && let Some(state_db) = self.generation_speed_db().await
-        {
-            Some(
-                turn_context
-                    .turn_timing_state
-                    .start_generation_speed_reporter(
-                        state_db,
-                        self.thread_id,
-                        turn_context.sub_id.clone(),
-                        turn_context.config.ephemeral,
-                    )
-                    .await,
-            )
-        } else {
-            None
-        };
-
         let cancellation_token = CancellationToken::new();
 
         let turn_state = {
@@ -393,6 +375,24 @@ impl Session {
                 reason: NotSubmittedReason::Superseded,
             };
         };
+        let generation_speed_reporter = if task_kind == TaskKind::Regular
+            && let Some(state_db) = self.generation_speed_db().await
+        {
+            Some(
+                turn_context
+                    .turn_timing_state
+                    .start_generation_speed_reporter(
+                        state_db,
+                        self.thread_id,
+                        turn_context.sub_id.clone(),
+                        turn_context.config.ephemeral,
+                    )
+                    .await,
+            )
+        } else {
+            None
+        };
+
         // Record lineage only when the task starts: settings changes can invalidate a reservation.
         crate::cyber_access_program::record_prediction_source(self, &turn_context);
         self.record_started_turn(
@@ -725,7 +725,12 @@ impl Session {
             } = active_turn.finish()?;
             (turn_state, finish_recording) = (state, recorded);
             task.handle.detach();
-            (task.pending_input, task.outcome_handoff, task.slot_released, task.generation_speed_reporter)
+            (
+                task.pending_input,
+                task.outcome_handoff,
+                task.slot_released,
+                task.generation_speed_reporter,
+            )
         };
         let initial_input = turn_context.take_initial_input();
         let pending_input = pending_input.into_items();
