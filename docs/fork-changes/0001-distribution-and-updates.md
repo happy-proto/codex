@@ -93,3 +93,5 @@ Rust 编译由 Cargo 通过 sccache 的 GitHub Actions 后端缓存，按编译�
 macOS 使用 CLI、code-mode host 各自的上游 entitlements 交叉签名；升级 Zig、SDK 或签名工具时保留真实运行验收。
 验证必须区分 CI、发布产物和本机实际安装，不能仅凭版本输出判断完整包可用。
 历史设计讨论：[PR #1](https://github.com/happy-proto/codex/pull/1)。
+
+V8 预编译包校验与源码构建共用 uv 管理的 Python 3.15，避免依赖 runner 自带的 Python 版本。
