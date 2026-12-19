@@ -202,7 +202,7 @@ async fn generation_speed_reporter_stops_before_turn_finalization_can_claim_a_ne
             "session_task.complete"
         }
         async fn run(
-            self: Arc<Self>,
+            self,
             _session: Arc<Session>,
             _turn_context: Arc<TurnContext>,
             _input: Vec<TurnInput>,
