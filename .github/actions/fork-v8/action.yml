@@ -11,6 +11,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        uv python install 3.15
         python_path="$(uv python find --managed-python 3.15)"
         dirname "$python_path" >> "$GITHUB_PATH"
     - name: 下载并校验上游沙箱库和绑定
