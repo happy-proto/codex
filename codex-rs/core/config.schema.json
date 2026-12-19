@@ -3180,6 +3180,10 @@
           "default": false,
           "description": "Ignore the Ultra Fast mode access policy.",
           "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "ImageGenerationStorage": {
       "description": "Where the app server saves generated images when a write succeeds.",
       "oneOf": [
