@@ -4278,7 +4278,7 @@ async fn interrupt_during_pre_turn_compaction_network_wait_preserves_prompt(
         _ => None,
     })
     .await;
-    assert_eq!(message, "Reconnecting... waiting for network");
+    assert_eq!(message, "Reconnecting... (retrying in 5s)");
     test.codex.submit(Op::Interrupt).await?;
     wait_for_event(&test.codex, |event| {
         matches!(event, EventMsg::TurnAborted(_))

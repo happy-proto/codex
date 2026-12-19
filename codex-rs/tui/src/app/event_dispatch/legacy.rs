@@ -789,7 +789,7 @@ impl App {
             },
             AppEvent::Logout => match app_server.logout_account().await {
                 Ok(()) => {
-                tui.update_program_resume(None);
+                    tui.update_program_resume(None);
                     self.show_shutdown_feedback(tui)?;
                     return Ok(self
                         .handle_exit_mode(app_server, ExitMode::ShutdownFirst)
