@@ -1280,7 +1280,7 @@ fn workspace_history_search_takes_priority_over_transcript_navigation() {
     let footer = TranscriptFooter {
         text: Line::from("Old transcript navigation").into(),
         cursor_column: None,
-        is_interactive: false,
+        focus: TranscriptFocus::Passive,
     };
     let shared = Rect::new(0, 22, 120, 2);
     let mut buf = Buffer::empty(Rect::new(0, 0, 120, 24));
