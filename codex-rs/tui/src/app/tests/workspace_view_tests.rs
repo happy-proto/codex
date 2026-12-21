@@ -150,6 +150,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
             turn_id: "side-turn".to_string(),
             item_id: "side-answer".to_string(),
             delta: "live background answer".to_string(),
+            delta_encoded: None,
         }),
     );
     drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
@@ -198,6 +199,7 @@ async fn workspace_retained_view_stream_and_history_stay_on_the_background_route
                     file_environment: None,
                     id: "side-answer".into(),
                     text: "live background answer\nfinal background answer".into(),
+                    intelligent_ui: None,
                     phase: None,
                     memory_citation: None,
                     delivery: None,
