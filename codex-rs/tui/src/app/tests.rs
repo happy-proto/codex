@@ -167,7 +167,6 @@ use codex_utils_absolute_path::test_support::PathExt;
 use crate::chatwidget::ChatWidgetInit;
 use crate::chatwidget::create_initial_user_message;
 use crate::chatwidget::tests::helpers::normalize_snapshot_paths;
-use crate::chatwidget::tests::helpers::normalize_working_snapshot;
 use crate::chatwidget::tests::helpers::render_bottom_popup;
 use crate::chatwidget::tests::helpers::set_active_cell;
 use crate::chatwidget::tests::make_chatwidget_manual_with_sender;
@@ -5355,6 +5354,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
                 ThreadItemPayload::AgentMessage {
                     file_environment: None,
                     id: "after-command".into(),
+                    intelligent_ui: None,
                     text: "Command finished.".into(),
                     phase: None,
                     memory_citation: None,
