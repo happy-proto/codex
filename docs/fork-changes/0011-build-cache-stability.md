@@ -46,6 +46,9 @@
 - 完整测试按 `ci-test` 和 release profile 分成两个并行 job，分别复用各自的编译结果，
   保留原有测试参数与覆盖范围。定向 core 或 TUI 验证只启动对应组；所有测试组通过后
   才允许发布。两组使用独立的 timing、缓存诊断与失败快照 artifact 名称。
+- TUI 的 `retry_countdown` 用例复用 release 组已编译的 `codex-tui --lib` 测试程序。
+  这些用例不依赖 debug assertions。核对倒计时步骤的实际用例数，并检查 `ci-test` 的 Cargo
+  timing 中没有为此单独构建 TUI 测试程序。Core 的重试与中断测试仍使用 `ci-test`。
 - 手动运行时可设置 `tests_only=true`，只验证测试分组，跳过平台打包并禁止发布。
   它与已有的定向 filter 组合使用；默认分支的 push 仍执行完整构建和发布门禁。
 
