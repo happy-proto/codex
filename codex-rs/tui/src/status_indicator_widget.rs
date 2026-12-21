@@ -324,7 +324,6 @@ impl StatusIndicatorWidget {
             interrupt_binding: self.interrupt_binding.filter(|_| self.show_interrupt_hint),
             escape_leaves_insert_mode: false,
             elapsed_override: None,
-            show_interrupt_hint: true,
             single_line: false,
         }
     }
@@ -340,8 +339,9 @@ impl StatusIndicatorWidget {
             row: self,
             timer,
             elapsed_override: Some(elapsed),
-            show_interrupt_hint,
-            interrupt_binding: self.interrupt_binding.filter(|_| self.show_interrupt_hint && show_interrupt_hint),
+            interrupt_binding: self
+                .interrupt_binding
+                .filter(|_| self.show_interrupt_hint && show_interrupt_hint),
             escape_leaves_insert_mode: false,
             single_line: true,
         }
@@ -382,7 +382,6 @@ pub(crate) struct StatusIndicator<'a> {
     row: &'a StatusIndicatorWidget,
     timer: &'a StatusTimer,
     elapsed_override: Option<Duration>,
-    show_interrupt_hint: bool,
     single_line: bool,
 }
 
@@ -399,13 +398,14 @@ impl StatusIndicator<'_> {
 
     fn timing_spans(&self, elapsed: &str, include_hint: bool) -> Vec<Span<'static>> {
         let mut spans = Vec::new();
-        if self.show_interrupt_hint
-            && self.row.show_interrupt_hint
-            && let Some(binding) = self.row.interrupt_binding
+        if let Some(binding) = self.interrupt_binding
             && include_hint
         {
             spans.push(format!("({elapsed} • ").dim());
             spans.extend(binding.spans());
+            if self.escape_leaves_insert_mode && binding.is_press(KeyCode::Esc.into()) {
+                spans.push(" twice".dim());
+            }
             spans.push(" to interrupt)".dim());
         } else {
             spans.push(format!("({elapsed})").dim());
@@ -465,58 +465,70 @@ impl StatusIndicator<'_> {
             spans.push(" ".into());
         }
         spans.extend(row.header_spans(now, label_columns));
-        let mut header = if self.single_line || row.recent_generation_speed.is_some() || row.header.is_reasoning() { if !spans.is_empty() { spans.push(" ".into()); } self.header_line(spans, &pretty_elapsed, width) } else {
-        if let Some(interrupt_binding) = self.interrupt_binding {
-            let mut shortcut = interrupt_binding.spans();
-            if self.escape_leaves_insert_mode && interrupt_binding.is_press(KeyCode::Esc.into()) {
-                shortcut.push(" twice".dim());
-            }
-            // Drop the timer first. When the compact shortcut fits, reserve it before
-            // trimming the heading, including when Vim insert mode adds "twice".
-            let width = usize::from(width);
-            let prefix = format!("({pretty_elapsed} • ");
-            let key_width = shortcut.iter().map(span_width).sum::<usize>();
-            let full_width = display_width(&prefix) + key_width + display_width(" to interrupt)");
-            let label_width = spans.iter().map(span_width).sum::<usize>() + 1;
-            let short_width = key_width + display_width("(: stop)");
-            // Keep the heading first if even the shortest instruction cannot fit by itself.
-            let (start, end) = if label_width + full_width <= width || width < short_width {
-                (prefix.dim(), " to interrupt)")
-            } else {
-                let compact_width = key_width + display_width("( to stop)");
-                // Save two more columns when that keeps the entire heading or shortcut.
-                let (suffix, hint_width) = if compact_width > width
-                    || (label_width + compact_width > width && label_width + short_width <= width)
-                {
-                    (": stop)", short_width)
-                } else {
-                    (" to stop)", compact_width)
-                };
-                spans = truncate_line_with_ellipsis_if_overflow(
-                    Line::from(spans),
-                    width.saturating_sub(hint_width + 1),
-                )
-                .spans;
-                ("(".dim(), suffix)
-            };
+        let mut header = if self.single_line
+            || row.recent_generation_speed.is_some()
+            || row.header.is_reasoning()
+        {
             if !spans.is_empty() {
                 spans.push(" ".into());
             }
-            spans.push(start);
-            spans.extend(shortcut);
-            spans.push(end.dim());
+            self.header_line(spans, &pretty_elapsed, width)
         } else {
-            spans.push(format!(" ({pretty_elapsed})").dim());
-        }
-        // Don't let the overflow ellipsis of optional context replace part of the shortcut.
-        if let Some(message) = &row.inline_message
-            && spans.iter().map(span_width).sum::<usize>() < usize::from(width)
-        {
-            spans.push(" · ".dim());
-            spans.push(message.clone().dim());
-        }
+            if let Some(interrupt_binding) = self.interrupt_binding {
+                let mut shortcut = interrupt_binding.spans();
+                if self.escape_leaves_insert_mode && interrupt_binding.is_press(KeyCode::Esc.into())
+                {
+                    shortcut.push(" twice".dim());
+                }
+                // Drop the timer first. When the compact shortcut fits, reserve it before
+                // trimming the heading, including when Vim insert mode adds "twice".
+                let width = usize::from(width);
+                let prefix = format!("({pretty_elapsed} • ");
+                let key_width = shortcut.iter().map(span_width).sum::<usize>();
+                let full_width =
+                    display_width(&prefix) + key_width + display_width(" to interrupt)");
+                let label_width = spans.iter().map(span_width).sum::<usize>() + 1;
+                let short_width = key_width + display_width("(: stop)");
+                // Keep the heading first if even the shortest instruction cannot fit by itself.
+                let (start, end) = if label_width + full_width <= width || width < short_width {
+                    (prefix.dim(), " to interrupt)")
+                } else {
+                    let compact_width = key_width + display_width("( to stop)");
+                    // Save two more columns when that keeps the entire heading or shortcut.
+                    let (suffix, hint_width) = if compact_width > width
+                        || (label_width + compact_width > width
+                            && label_width + short_width <= width)
+                    {
+                        (": stop)", short_width)
+                    } else {
+                        (" to stop)", compact_width)
+                    };
+                    spans = truncate_line_with_ellipsis_if_overflow(
+                        Line::from(spans),
+                        width.saturating_sub(hint_width + 1),
+                    )
+                    .spans;
+                    ("(".dim(), suffix)
+                };
+                if !spans.is_empty() {
+                    spans.push(" ".into());
+                }
+                spans.push(start);
+                spans.extend(shortcut);
+                spans.push(end.dim());
+            } else {
+                spans.push(format!(" ({pretty_elapsed})").dim());
+            }
+            // Don't let the overflow ellipsis of optional context replace part of the shortcut.
+            if let Some(message) = &row.inline_message
+                && spans.iter().map(span_width).sum::<usize>() < usize::from(width)
+            {
+                spans.push(" · ".dim());
+                spans.push(message.clone().dim());
+            }
 
-        Line::from(spans) };
+            Line::from(spans)
+        };
         if self.single_line {
             return vec![truncate_line_with_ellipsis_if_overflow(
                 header,
@@ -637,8 +649,8 @@ mod tests {
             row: &row,
             timer: &timer,
             elapsed_override: None,
-            show_interrupt_hint: true,
-            interrupt_binding: None, escape_leaves_insert_mode: false,
+            interrupt_binding: row.interrupt_binding,
+            escape_leaves_insert_mode: false,
             single_line: false,
         };
         let header = indicator.lines(120)[0].to_string();
@@ -701,8 +713,8 @@ mod tests {
             row: &row,
             timer: &timer,
             elapsed_override: None,
-            show_interrupt_hint: true,
-            interrupt_binding: None, escape_leaves_insert_mode: false,
+            interrupt_binding: row.interrupt_binding,
+            escape_leaves_insert_mode: false,
             single_line: false,
         }
         .lines(120)[0]
@@ -778,8 +790,8 @@ mod tests {
                     row: &row,
                     timer: &timer,
                     elapsed_override: Some(Duration::ZERO),
-                    show_interrupt_hint: true,
-                    interrupt_binding: None, escape_leaves_insert_mode: false,
+                    interrupt_binding: row.interrupt_binding,
+                    escape_leaves_insert_mode: false,
                     single_line,
                 };
                 for width in [20, 32, 40] {
@@ -811,8 +823,8 @@ mod tests {
                 row,
                 timer: &timer,
                 elapsed_override: None,
-                show_interrupt_hint: true,
-            interrupt_binding: None, escape_leaves_insert_mode: false,
+                interrupt_binding: row.interrupt_binding,
+                escape_leaves_insert_mode: false,
                 single_line: false,
             }
             .lines(width)[0]
