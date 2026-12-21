@@ -3007,22 +3007,35 @@ impl BottomPane {
                     RenderableItem::Borrowed(&self.unified_exec_footer),
                 );
             }
-            let has_pending_thread_approvals = !options.passive && !self.pending_thread_approvals.is_empty();
-            let question_editor = self.questions.as_ref().filter(|q| q.expanded && !options.passive);
-            let question_summary = if options.passive { None } else { self.question_summary(options) };
+            let has_pending_thread_approvals =
+                !options.passive && !self.pending_thread_approvals.is_empty();
+            let question_editor = self
+                .questions
+                .as_ref()
+                .filter(|q| q.expanded && !options.passive);
+            let question_summary = if options.passive {
+                None
+            } else {
+                self.question_summary(options)
+            };
             options.question_preview = question_summary.is_some();
-            let has_outgoing = !options.passive && (!self.pending_input_preview.queued_messages.is_empty()
-                || !self.pending_input_preview.pending_steers.is_empty()
-                || !self.pending_input_preview.rejected_steers.is_empty());
+            let has_outgoing = !options.passive
+                && (!self.pending_input_preview.queued_messages.is_empty()
+                    || !self.pending_input_preview.pending_steers.is_empty()
+                    || !self.pending_input_preview.rejected_steers.is_empty());
             let needs_question_gap = options.question_preview && options.composer_gap.is_none();
             let has_pending_input = has_outgoing || needs_question_gap;
-            let has_status_or_footer = options.shared_footer.is_some() || self.status_widget().is_some()
+            let has_status_or_footer = options.shared_footer.is_some()
+                || self.status_widget().is_some()
                 || self.hook_status_message.is_some()
                 || !self.unified_exec_footer.is_empty();
             let has_inline_previews =
                 has_pending_thread_approvals || has_outgoing || options.question_preview;
             let working_tip = options.working_tip.filter(|_| {
-                options.shared_footer.is_none() && !has_inline_previews && question_editor.is_none() && self.status_widget().is_some()
+                options.shared_footer.is_none()
+                    && !has_inline_previews
+                    && question_editor.is_none()
+                    && self.status_widget().is_some()
             });
             if let Some(tip) = working_tip {
                 flex.push(/*flex*/ 1, RenderableItem::Borrowed(tip));
@@ -3034,27 +3047,27 @@ impl BottomPane {
                 flex.push(separator_flex, RenderableItem::Owned("".into()));
             }
             if !options.passive {
-            flex.push(
-                content_flex,
-                RenderableItem::Borrowed(&self.pending_thread_approvals),
-            );
-            if has_pending_thread_approvals && has_pending_input {
-                flex.push(separator_flex, RenderableItem::Owned("".into()));
-            }
-            flex.push(
-                content_flex,
-                if let Some(summary) = question_summary {
-                    RenderableItem::Owned(Box::new(summary))
-                } else if self.has_pending_questions() {
-                    RenderableItem::Owned(Box::new(
-                        pending_input_preview::PendingInputPreviewContent(
-                            &self.pending_input_preview,
-                        ),
-                    ))
-                } else {
-                    RenderableItem::Borrowed(&self.pending_input_preview)
-                },
-            );
+                flex.push(
+                    content_flex,
+                    RenderableItem::Borrowed(&self.pending_thread_approvals),
+                );
+                if has_pending_thread_approvals && has_pending_input {
+                    flex.push(separator_flex, RenderableItem::Owned("".into()));
+                }
+                flex.push(
+                    content_flex,
+                    if let Some(summary) = question_summary {
+                        RenderableItem::Owned(Box::new(summary))
+                    } else if self.has_pending_questions() {
+                        RenderableItem::Owned(Box::new(
+                            pending_input_preview::PendingInputPreviewContent(
+                                &self.pending_input_preview,
+                            ),
+                        ))
+                    } else {
+                        RenderableItem::Borrowed(&self.pending_input_preview)
+                    },
+                );
             }
             // An empty shared gap already separates activity from the composer.
             if !has_inline_previews
