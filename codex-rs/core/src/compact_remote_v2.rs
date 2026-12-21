@@ -1880,6 +1880,7 @@ mod tests {
         let stream = response_stream(vec![Ok(ResponseEvent::Completed {
             interrupted: false,
             response_id: "resp-compact".into(),
+            cyber_access_program: None,
             token_usage: None,
             usage_metadata: None,
             reasoning_removals: None,
