@@ -690,6 +690,9 @@ pub(crate) enum AppEvent {
         result: Result<ThreadItemsListResponse, String>,
     },
 
+    /// Find text in the current conversation without changing the configured shortcut.
+    FindTranscript,
+
     /// Open the filename prompt for an on-demand Markdown transcript export.
     OpenTranscriptExportFilePrompt {
         alternative_to: Option<PathBuf>,

@@ -1541,6 +1541,40 @@ async fn inline_scroll_reversal_resumes_following_across_a_prompt_boundary() -> 
 }
 
 #[tokio::test]
+async fn workspace_find_command_opens_search_without_a_key_binding() -> Result<()> {
+    for owned in [true, false] {
+        let (mut app, mut events, _operations) = make_test_app_with_channels().await;
+        attach_thread(&mut app, ThreadId::new());
+        app.transcript_cells = vec![user_cell("needle in history")];
+        app.keymap.app.find_transcript.clear();
+        let mut app_server =
+            Box::pin(crate::start_embedded_app_server_for_picker(&app.config)).await?;
+        let mut tui = crate::tui::test_support::make_test_tui()?;
+        tui.set_owned_screen(owned)?;
+        app.chat_widget.apply_external_edit("/find".into());
+        app.handle_tui_event(
+            &mut tui,
+            &mut app_server,
+            TuiEvent::Key(KeyCode::Enter.into()),
+        )
+        .await?;
+        let event = std::iter::from_fn(|| events.try_recv().ok())
+            .find(|event| matches!(event, AppEvent::FindTranscript))
+            .expect("/find dispatch");
+        app.handle_event(&mut tui, &mut app_server, event).await?;
+        assert!(if owned {
+            app.transcript_view.is_search_editing()
+        } else {
+            matches!(&app.overlay, Some(Overlay::Transcript(overlay)) if overlay.is_search_editing())
+        });
+        assert!(app.chat_widget.composer_text_with_pending().is_empty());
+        tui.set_owned_screen(/*owned*/ false)?;
+        app_server.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn inline_transcript_search_draws_and_escape_precedes_backtrack() -> Result<()> {
     let mut app = crate::app::test_support::make_test_app().await;
     attach_thread(&mut app, ThreadId::new());
