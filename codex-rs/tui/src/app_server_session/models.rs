@@ -311,7 +311,7 @@ impl AppServerSession {
             // and a URL that supports discovery.
             let url = definition.base_url.as_deref()?;
             if !supports_gateway_discovery(url)
-                || (!local && self.server_version() != Some(crate::version::CODEX_CLI_VERSION))
+                || (!local && self.server_version() != Some(crate::version::cli_version()))
             {
                 return None;
             }
