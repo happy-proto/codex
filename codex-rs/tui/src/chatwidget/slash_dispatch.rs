@@ -607,6 +607,7 @@ impl ChatWidget {
                 self.emit_raw_output_mode_changed(enabled);
             }
             SlashCommand::Tui => self.show_tui_mode_picker(),
+            SlashCommand::Find => self.app_event_tx.send(AppEvent::FindTranscript),
             SlashCommand::Diff => {
                 self.app_event_tx.send(AppEvent::OpenDiff {
                     thread_id: self.thread_id(),
@@ -1470,6 +1471,7 @@ impl ChatWidget {
             | SlashCommand::Raw
             | SlashCommand::Vim
             | SlashCommand::Daybreak
+            | SlashCommand::Find
             | SlashCommand::Diff
             | SlashCommand::App
             | SlashCommand::Rename

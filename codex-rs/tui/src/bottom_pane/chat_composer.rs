@@ -588,6 +588,7 @@ fn parent_owned_command_is_allowed(command: SlashCommand, args: &str) -> bool {
                 | SlashCommand::Logout
                 | SlashCommand::Copy
                 | SlashCommand::Raw
+                | SlashCommand::Find
                 | SlashCommand::Diff
                 | SlashCommand::Mention
                 | SlashCommand::Skills
