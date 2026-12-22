@@ -44,6 +44,7 @@
 | 0036 | [macOS 子代理切换快捷键](0036-macos-agent-navigation.md) |
 | 0037 | [MCP OAuth 元数据发现重试](0037-mcp-oauth-discovery-retry.md) |
 | 0038 | [独立 profile 服务与跨实例委派](0038-profile-server.md) |
+| 0039 | [会话内搜索命令](0039-find-command.md) |
 
 维护规则见 [AGENTS.md](../../AGENTS.md)，操作方法见 [维护 skill](../../.agents/skills/codex-fork-maintenance/SKILL.md)。
 日常修改沿用已有编号，新改造使用下一个编号。完整历史整理按 [历史整理](../../.agents/skills/codex-fork-maintenance/references/history.md) 清理并重排。编号不对应 PR 或固定 commit SHA。
