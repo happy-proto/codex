@@ -1989,6 +1989,7 @@ See the Codex keymap documentation for supported actions and examples."
                 let can_read_terminal =
                     app.can_read_terminal_after_thread_switch(tui, &app_event_rx);
                 let current_root = app.task_root;
+                let schedule_deadline = app.chat_widget.schedule_deadline();
                 let thread_name_poll_deadline = app.thread_name_poll_deadline();
                 let has_live_generation_speed_target = app.has_live_generation_speed_target();
                 let thread_view = app.thread_views.current_mut();
@@ -2400,6 +2401,10 @@ See the Codex keymap documentation for supported actions and examples."
                                 settled_size_tags = tags;
                             }
                         }
+                        AppRunControl::Continue
+                    }
+                    Some(_) = deadline(schedule_deadline), if backends.is_listening(displayed_owner) => {
+                        app.chat_widget.load_schedules(backends.session_at(displayed_session), false);
                         AppRunControl::Continue
                     }
                     Some(_) = deadline(thread_name_poll_deadline), if backends.is_listening(displayed_owner) => {

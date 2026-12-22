@@ -244,6 +244,9 @@ impl ChatWidget {
         }
 
         let mut segments = Vec::new();
+        if let Some(label) = self.schedule_label() {
+            segments.push((StatusLineItem::Status, label));
+        }
         for item in &selections.status_line_items {
             if let Some(value) = self.status_line_value_for_item(*item) {
                 segments.push((*item, value));

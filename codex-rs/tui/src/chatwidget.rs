@@ -402,6 +402,7 @@ mod windows_sandbox_prompts;
 use self::status_state::StatusIndicatorState;
 use self::status_state::StatusState;
 use self::status_state::TerminalTitleStatusKind;
+mod schedules;
 mod status_controls;
 mod status_surface_commands;
 mod status_surfaces;
@@ -877,6 +878,7 @@ pub(crate) struct ChatWidget {
     status_line_git_summary_lookup_complete: bool,
     // Cached workspace notification headline for the status line.
     status_line_workspace_headline: Option<String>,
+    schedules: schedules::Schedules,
     // Request ID for the async workspace headline fetch currently in flight.
     status_line_workspace_headline_pending_request_id: Option<uuid::Uuid>,
     // Last time a workspace headline fetch was requested.

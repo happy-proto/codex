@@ -19,6 +19,9 @@ pub enum ForkScheduleParams {
         definition: ScheduleDefinition,
     },
     List,
+    Pending {
+        thread_id: String,
+    },
     Pause {
         id: String,
     },
