@@ -676,6 +676,7 @@ impl ChatWidget {
                 crate::app::remote_control::Action::Menu,
             )),
             SlashCommand::Warnings => self.app_event_tx.send(AppEvent::OpenWarnings),
+            SlashCommand::Schedule => self.app_event_tx.send(AppEvent::ShowSchedules),
             SlashCommand::Status => {
                 let quota_request = self.rate_limit_source().map(|_| uuid::Uuid::new_v4());
                 self.show_status(quota_request);
@@ -1500,6 +1501,7 @@ impl ChatWidget {
         }
         match cmd {
             SlashCommand::Ide
+            | SlashCommand::Schedule
             | SlashCommand::Status
             | SlashCommand::Daemon
             | SlashCommand::Rc

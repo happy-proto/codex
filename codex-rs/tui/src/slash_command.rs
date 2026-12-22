@@ -57,6 +57,7 @@ pub enum SlashCommand {
     Diff,
     Mention,
     Status,
+    Schedule,
     Daemon,
     #[strum(to_string = "rc", serialize = "remote")]
     Rc,
@@ -132,6 +133,7 @@ impl SlashCommand {
             SlashCommand::Daemon => "Manage the local background server",
             SlashCommand::Rc => "manage remote control for the local background server",
             SlashCommand::Warnings => "view retained warnings and diagnostic details",
+            SlashCommand::Schedule => "show pending schedules for this thread",
             SlashCommand::Status => "show current session configuration and token usage",
             SlashCommand::Cd => "change the current working directory",
             SlashCommand::Pwd => "show the current working directory",
@@ -231,6 +233,7 @@ impl SlashCommand {
                 | SlashCommand::Find
                 | SlashCommand::Diff
                 | SlashCommand::Mention
+                | SlashCommand::Schedule
                 | SlashCommand::Status
                 | SlashCommand::Daemon
                 | SlashCommand::Rc
@@ -284,6 +287,7 @@ impl SlashCommand {
                 | SlashCommand::MultiAgents
                 | SlashCommand::Quit
                 | SlashCommand::Exit
+                | SlashCommand::Schedule
                 | SlashCommand::Status
                 | SlashCommand::Rc
                 | SlashCommand::Warnings
@@ -339,6 +343,7 @@ impl SlashCommand {
             | SlashCommand::Mention
             | SlashCommand::Skills
             | SlashCommand::Hooks
+            | SlashCommand::Schedule
             | SlashCommand::Status
             | SlashCommand::Daemon
             | SlashCommand::Rc
