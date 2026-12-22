@@ -297,6 +297,14 @@ impl ThreadView {
             AppEvent::StatusLineGitSummaryUpdated { task, summary } => {
                 self.chat_widget.set_status_line_git_summary(task, summary);
             }
+            AppEvent::SchedulesLoaded {
+                thread_id,
+                request_id,
+                result,
+            } => {
+                self.chat_widget
+                    .finish_schedules(thread_id, request_id, result);
+            }
             AppEvent::StatusLineWorkspaceHeadlineUpdated { request_id, result } => {
                 self.chat_widget
                     .set_status_line_workspace_headline(request_id, result);
@@ -427,6 +435,7 @@ impl ThreadView {
             }
             // Refreshes coalesce; navigation and terminal-wide actions expire with focus.
             AppEvent::RefreshThreadUsage { .. }
+            | AppEvent::ShowSchedules
             | AppEvent::RefreshStatusLineWorkspaceHeadline { .. }
             | AppEvent::RestoreBackgroundTerminals(_)
             | AppEvent::RefreshWindowsSandbox { .. }

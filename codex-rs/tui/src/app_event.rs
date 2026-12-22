@@ -1158,6 +1158,13 @@ pub(crate) enum AppEvent {
         result: Result<ThreadUsageOutcome, String>,
     },
 
+    ShowSchedules,
+    SchedulesLoaded {
+        thread_id: ThreadId,
+        request_id: Uuid,
+        result: Result<Vec<String>, String>,
+    },
+
     /// Fetch workspace messages for the status-line headline item.
     RefreshStatusLineWorkspaceHeadline {
         request_id: Uuid,
