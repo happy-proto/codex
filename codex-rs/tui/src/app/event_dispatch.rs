@@ -166,6 +166,7 @@ impl App {
                     | AppEvent::CloudAccountSkillsLoaded { .. }
                     | AppEvent::ExitFromReconnect
                     | AppEvent::OpenDaemonMenu
+                    | AppEvent::FindTranscript
                     | AppEvent::OpenWarnings
                     | AppEvent::StatusLineSetup { .. }
                     | AppEvent::OpenStatuslinePicker(_)
@@ -633,6 +634,7 @@ impl App {
                 let result = tui.copy_transcript_selection(&text, crate::clipboard_copy::CopyFormat::PlainText);
                 self.chat_widget.show_selection_copy_result(result);
             }
+            AppEvent::FindTranscript => self.find_transcript(tui, app_server),
             AppEvent::OpenTranscriptExportFilePrompt { alternative_to } => {
                 match alternative_to {
                     Some(path) => self.chat_widget.show_transcript_checkpoint_prompt(&path),
