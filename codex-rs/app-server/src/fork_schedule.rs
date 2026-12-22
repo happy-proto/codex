@@ -89,7 +89,9 @@ impl Scheduler {
     pub(crate) async fn request(&self, params: ForkScheduleParams) -> Result<ForkScheduleResponse> {
         let _handoff = if matches!(
             params,
-            ForkScheduleParams::List | ForkScheduleParams::Runs { .. }
+            ForkScheduleParams::List
+                | ForkScheduleParams::Pending { .. }
+                | ForkScheduleParams::Runs { .. }
         ) {
             None
         } else {
