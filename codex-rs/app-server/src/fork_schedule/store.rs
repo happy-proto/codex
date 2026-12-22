@@ -193,6 +193,46 @@ impl Store {
     ) -> Result<(Vec<ScheduleEntry>, Vec<ScheduleRun>)> {
         let now = Utc::now().timestamp();
         match params {
+            ForkScheduleParams::Pending { thread_id } => {
+                // Read both sides of the transition from a future occurrence to a queued run
+                // in one snapshot. The recent-run history limit must not hide waiting work.
+                let mut tx = self.pool.begin().await?;
+                let plans = sqlx::query_scalar::<_, String>(
+                    "SELECT body FROM schedules WHERE json_extract(body, '$.definition.target.id') = ? ORDER BY id",
+                )
+                .bind(&thread_id)
+                .fetch_all(&mut *tx)
+                .await?;
+                let rows = sqlx::query_scalar::<_, String>(
+                    "SELECT body FROM runs WHERE pending = 1 AND json_extract(body, '$.definition.target.id') = ? ORDER BY seq",
+                )
+                .bind(thread_id)
+                .fetch_all(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                let mut waiting = std::collections::HashMap::new();
+                for body in rows {
+                    let run: Run = serde_json::from_str(&body)?;
+                    if run.entry.status != "running" {
+                        waiting
+                            .entry((run.entry.schedule_id.clone(), run.revision))
+                            .or_insert_with(Vec::new)
+                            .push(run.entry);
+                    }
+                }
+                let mut schedules = Vec::new();
+                let mut runs = Vec::new();
+                for body in plans {
+                    let plan: Plan = serde_json::from_str(&body)?;
+                    let occurrences = waiting.remove(&(plan.id.clone(), plan.revision));
+                    if occurrences.is_some() || (plan.status == "active" && plan.next_at.is_some())
+                    {
+                        schedules.push(plan.entry());
+                        runs.extend(occurrences.into_iter().flatten());
+                    }
+                }
+                Ok((schedules, runs))
+            }
             ForkScheduleParams::List => Ok((
                 read_plans(&mut *self.pool.acquire().await?)
                     .await?
@@ -502,7 +542,9 @@ fn apply(
             state.runs.push(run);
             entry
         }
-        ForkScheduleParams::List | ForkScheduleParams::Runs { .. } => unreachable!(),
+        ForkScheduleParams::List
+        | ForkScheduleParams::Pending { .. }
+        | ForkScheduleParams::Runs { .. } => unreachable!(),
     };
     Ok((vec![entry], runs))
 }
@@ -829,6 +871,67 @@ mod tests {
                 .await?;
             assert_eq!(runs[0].status, expected);
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn pending_follows_a_thread_occurrence_until_it_starts() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let store = Store::open(home.path()).await?;
+        let now = Utc::now().timestamp();
+        let thread_id = Uuid::now_v7().to_string();
+        let query = ForkScheduleParams::Pending {
+            thread_id: thread_id.clone(),
+        };
+        let (plans, _) = store
+            .request(ForkScheduleParams::Add {
+                definition: ScheduleDefinition {
+                    name: "once".into(),
+                    prompt: "continue".into(),
+                    when: ScheduleWhen::Once {
+                        at: calendar::timestamp(now + 60),
+                    },
+                    target: ScheduleTarget::Thread {
+                        id: thread_id.clone(),
+                    },
+                    missed: ScheduleMissed::Latest,
+                    stop_when: None,
+                },
+            })
+            .await?;
+        assert_eq!(store.request(query.clone()).await?.0, plans);
+        let other = ForkScheduleParams::Pending {
+            thread_id: Uuid::now_v7().to_string(),
+        };
+        assert!(store.request(other).await?.0.is_empty());
+        let id = plans[0].id.clone();
+        store
+            .request(ForkScheduleParams::Pause { id: id.clone() })
+            .await?;
+        assert!(store.request(query.clone()).await?.0.is_empty());
+        store.request(ForkScheduleParams::Resume { id }).await?;
+        store.capture_due(now + 60, None).await?;
+        let (plans, runs) = store.request(query.clone()).await?;
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].next_at, None);
+        assert_eq!(runs[0].status, "queued");
+        let run = store.claim(now + 60).await?.expect("queued run");
+        assert_eq!(store.request(query.clone()).await?.1[0].status, "preparing");
+        store
+            .finish(
+                &run.id,
+                Outcome {
+                    status: "deferred",
+                    detail: None,
+                    pause: false,
+                    stop: false,
+                },
+            )
+            .await?;
+        assert_eq!(store.request(query.clone()).await?.1[0].status, "deferred");
+        let run = store.claim(now + 120).await?.expect("deferred run");
+        store.link(&run.id, &thread_id, Some("turn")).await?;
+        assert!(store.request(query).await?.0.is_empty());
         Ok(())
     }
 

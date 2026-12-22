@@ -1356,6 +1356,10 @@ impl App {
             } => {
                 self.refresh_thread_usage(app_server, thread_id, request_id);
             }
+            AppEvent::ShowSchedules => self.chat_widget.load_schedules(app_server, true),
+            AppEvent::SchedulesLoaded { thread_id, request_id, result } => {
+                self.chat_widget.finish_schedules(thread_id, request_id, result);
+            }
             AppEvent::RefreshStatusLineWorkspaceHeadline { request_id } => {
                 self.refresh_status_line_workspace_headline(app_server, request_id);
             }
