@@ -432,6 +432,11 @@ async fn automatic_thread_title_waits_for_first_turn_result() -> color_eyre::Res
 }
 
 #[tokio::test]
+async fn automatic_thread_title_keeps_effort_for_unchanged_model() -> color_eyre::Result<()> {
+    check_thread_title_generation(TitleScenario::UnchangedModel).await
+}
+
+#[tokio::test]
 async fn automatic_thread_title_handles_completion_after_switching_threads()
 -> color_eyre::Result<()> {
     check_thread_title_generation(TitleScenario::BackgroundAutomatic).await
@@ -450,6 +455,7 @@ async fn overview_rename_cancels_running_thread_title() -> color_eyre::Result<()
 #[derive(Clone, Copy)]
 enum TitleScenario {
     Automatic,
+    UnchangedModel,
     BackgroundAutomatic,
     Suggestion,
     ManualRename,
@@ -529,7 +535,10 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
         /*initial_user_message*/ None,
     )
     .await?;
-    if matches!(scenario, TitleScenario::Automatic | TitleScenario::Fallback) {
+    if matches!(
+        scenario,
+        TitleScenario::Automatic | TitleScenario::UnchangedModel
+    ) {
         // Both providers have a new revision, but only one chat replaced its model.
         let path = codex_home.path().join("config.toml");
         let saved = std::fs::read_to_string(&path)?;
@@ -796,6 +805,7 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
                         AppEvent::RenameAgentsOverviewThread { thread_id, name }
                     }
                     TitleScenario::Automatic
+                    | TitleScenario::UnchangedModel
                     | TitleScenario::BackgroundAutomatic
                     | TitleScenario::Suggestion => unreachable!(),
                 };
@@ -866,7 +876,7 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
     let request = response.single_request();
     if matches!(scenario, TitleScenario::Automatic) {
         assert_ne!(request.body_json()["reasoning"]["effort"], "high");
-    } else if matches!(scenario, TitleScenario::Fallback) {
+    } else if matches!(scenario, TitleScenario::UnchangedModel) {
         assert_eq!(request.body_json()["reasoning"]["effort"], "high");
     }
     assert!(request.thread_hints().is_empty());
