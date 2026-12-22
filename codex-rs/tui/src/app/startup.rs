@@ -2021,7 +2021,7 @@ See the Codex keymap documentation for supported actions and examples."
                         AppRunControl::Continue
                     }
 
-                    _ = generation_speed_poll.tick(), if has_live_generation_speed_target => {
+                    Some(_) = tick(Some(&mut generation_speed_poll)), if has_live_generation_speed_target => {
                         app.refresh_live_generation_speed();
                         AppRunControl::Continue
                     }
