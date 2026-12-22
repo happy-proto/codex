@@ -53,6 +53,7 @@ pub enum SlashCommand {
     Export,
     Raw,
     Tui,
+    Find,
     Diff,
     Mention,
     Status,
@@ -122,6 +123,7 @@ impl SlashCommand {
             SlashCommand::Export => "export the conversation as markdown",
             SlashCommand::Raw => "toggle raw scrollback mode for copy-friendly terminal selection",
             SlashCommand::Tui => "choose the TUI mode for the next launch",
+            SlashCommand::Find => "find text in the current conversation",
             SlashCommand::Diff => "show git diff (including untracked files)",
             SlashCommand::Mention => "mention a file",
             SlashCommand::Skills => "use skills to improve how Codex performs specific tasks",
@@ -226,6 +228,7 @@ impl SlashCommand {
                 | SlashCommand::Agents
                 | SlashCommand::Export
                 | SlashCommand::Raw
+                | SlashCommand::Find
                 | SlashCommand::Diff
                 | SlashCommand::Mention
                 | SlashCommand::Status
@@ -259,7 +262,13 @@ impl SlashCommand {
     pub(crate) fn available_when_disconnected(self) -> bool {
         matches!(
             self,
-            Self::Warnings | Self::Config | Self::Rc | Self::Feedback | Self::Quit | Self::Exit
+            Self::Find
+                | Self::Warnings
+                | Self::Config
+                | Self::Rc
+                | Self::Feedback
+                | Self::Quit
+                | Self::Exit
         )
     }
 
@@ -283,6 +292,7 @@ impl SlashCommand {
                 | SlashCommand::Rollout
                 | SlashCommand::Copy
                 | SlashCommand::Raw
+                | SlashCommand::Find
         )
     }
 
@@ -303,7 +313,8 @@ impl SlashCommand {
             | SlashCommand::Cd
             | SlashCommand::MemoryDrop
             | SlashCommand::MemoryUpdate => DuringTask::Disable,
-            SlashCommand::Diff
+            SlashCommand::Find
+            | SlashCommand::Diff
             | SlashCommand::Archive
             | SlashCommand::Delete
             | SlashCommand::Logout
@@ -404,6 +415,17 @@ mod tests {
     fn pet_alias_parses_to_pets_command() {
         assert_eq!(SlashCommand::Pets.command(), "pets");
         assert_eq!(SlashCommand::from_str("pet"), Ok(SlashCommand::Pets));
+    }
+
+    #[test]
+    fn find_is_a_local_command_even_while_busy_or_disconnected() {
+        let command = SlashCommand::from_str("find").expect("built-in find command");
+        assert_eq!(command, SlashCommand::Find);
+        assert!(command.available_during_task());
+        assert!(command.available_in_side_conversation());
+        assert!(command.available_when_disconnected());
+        assert!(command.available_when_thread_unavailable());
+        assert!(!command.supports_inline_args());
     }
 
     #[test]

@@ -824,6 +824,27 @@ impl App {
         self.dispatch_composer_key(tui, app_server, key_event, activation_key)
     }
 
+    fn open_transcript_with_history(&mut self, tui: &mut tui::Tui, app_server: &AppServerSession) {
+        self.scrollback_has_older_history = self
+            .chat_widget
+            .thread_id()
+            .is_some_and(|thread_id| app_server.has_older_history(thread_id));
+        self.open_transcript_overlay(tui);
+    }
+
+    pub(super) fn find_transcript(&mut self, tui: &mut tui::Tui, app_server: &AppServerSession) {
+        if tui.is_owned_screen() {
+            self.transcript_view.begin_search();
+            tui.frame_requester().schedule_frame();
+        } else {
+            self.open_transcript_with_history(tui, app_server);
+            if let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
+                overlay.set_keymap_bindings(&self.keymap);
+                overlay.begin_search();
+            }
+        }
+    }
+
     fn dispatch_composer_key(
         &mut self,
         tui: &mut tui::Tui,
@@ -845,14 +866,10 @@ impl App {
                 || find_transcript
                 || select_transcript)
         {
-            self.scrollback_has_older_history = self
-                .chat_widget
-                .thread_id()
-                .is_some_and(|thread_id| app_server.has_older_history(thread_id));
-            self.open_transcript_overlay(tui);
-            if find_transcript && let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
-                overlay.set_keymap_bindings(&self.keymap);
-                overlay.begin_search();
+            if find_transcript {
+                self.find_transcript(tui, app_server);
+            } else {
+                self.open_transcript_with_history(tui, app_server);
             }
             if select_transcript && let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
                 overlay.set_keymap_bindings(&self.keymap);
