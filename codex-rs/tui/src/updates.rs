@@ -3,7 +3,7 @@
 use crate::app_event::AppEvent;
 use crate::app_event_sender::AppEventSender;
 use crate::history_cell::UpdateAvailableHistoryCell;
-use crate::legacy_core::config::Config;
+use crate::local_settings::LocalSettings;
 use crate::updates_cache::VersionInfo;
 use crate::updates_cache::version_filepath;
 use chrono::Duration as ChronoDuration;
@@ -59,13 +59,17 @@ fn upstream_alpha_version(tag: &str) -> Option<(semver::Version, u64)> {
     .then_some((parsed, revision))
 }
 
-pub(crate) fn start_update_check(config: &Config, events: AppEventSender) {
+pub(crate) fn start_update_check(
+    config: &LocalSettings,
+    policy: &codex_http_client::NetworkPolicy,
+    events: AppEventSender,
+) {
     if !config.check_for_update_on_startup || BuildInfo::get().is_source_build() {
         return;
     }
     let version_file = version_filepath(config);
     let refresh_file = version_file.clone();
-    let factory = config.http_client_factory();
+    let factory = config.http_client_factory(policy);
     spawn_update_check(
         version_file,
         BuildInfo::get().build_commit().to_string(),

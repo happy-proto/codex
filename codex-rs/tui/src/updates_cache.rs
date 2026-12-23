@@ -1,4 +1,4 @@
-use crate::legacy_core::config::Config;
+use crate::local_settings::LocalSettings;
 use chrono::DateTime;
 use chrono::Utc;
 use serde::Deserialize;
@@ -26,7 +26,7 @@ impl VersionInfo {
     }
 }
 
-pub(crate) fn version_filepath(config: &Config) -> PathBuf {
+pub(crate) fn version_filepath(config: &LocalSettings) -> PathBuf {
     config.codex_home.join(VERSION_FILENAME).into_path_buf()
 }
 

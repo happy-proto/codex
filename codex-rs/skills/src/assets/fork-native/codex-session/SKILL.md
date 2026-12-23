@@ -7,6 +7,8 @@ description: 通过当前 Codex app-server 管理独立会话。用于列出、�
 
 使用随 fork 安装的 `codex task`。默认连接当前 `CODEX_HOME` 的常驻 app-server。本机的 `read`、`send` 和 `wait` 会自动查找同一 `CODEX_HOME` 下已加载目标的独立 profile 服务。多个实例同时加载同一目标时，先核实归属，不要逐个重发。会话使用显式远程 app-server 时，给命令传入同一 `--remote`。若连不上，报告连接错误，保留原目标和操作状态。
 
+用户在本地 TUI 中通过 @ 选择并提交 Cloud 会话时，用当前会话提供的 `read_thread` 动态工具读取该引用。需要保持原账号登录。不要把 Cloud ID 交给本地 daemon 查询。创建和发送后台回合时尊重目标主机的 Daybreak 设置，模型不兼容时报告错误。
+
 系统沙箱可能禁止 shell 连接受保护的 daemon socket。遇到权限错误，
 在会话支持审批时为这条 `codex task` 命令请求常规审批。
 审批不可用时说明阻塞。首轮自动命名遇到此限制时直接继续任务。
