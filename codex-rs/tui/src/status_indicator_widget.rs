@@ -321,6 +321,27 @@ impl StatusIndicatorWidget {
             timer,
             interrupt_binding: self.interrupt_binding.filter(|_| self.show_interrupt_hint),
             escape_leaves_insert_mode: false,
+            elapsed_override: None,
+            show_interrupt_hint: true,
+            single_line: false,
+        }
+    }
+
+    /// Keep the native activity presentation in a fixed-height docked status row.
+    pub(crate) fn compact_with_elapsed<'a>(
+        &'a self,
+        timer: &'a StatusTimer,
+        elapsed: Duration,
+        show_interrupt_hint: bool,
+    ) -> impl Renderable + 'a {
+        StatusIndicator {
+            row: self,
+            timer,
+            elapsed_override: Some(elapsed),
+            show_interrupt_hint,
+            interrupt_binding: self.interrupt_binding.filter(|_| self.show_interrupt_hint && show_interrupt_hint),
+            escape_leaves_insert_mode: false,
+            single_line: true,
         }
     }
 
@@ -358,6 +379,9 @@ pub(crate) struct StatusIndicator<'a> {
     escape_leaves_insert_mode: bool,
     row: &'a StatusIndicatorWidget,
     timer: &'a StatusTimer,
+    elapsed_override: Option<Duration>,
+    show_interrupt_hint: bool,
+    single_line: bool,
 }
 
 impl StatusIndicator<'_> {
@@ -371,12 +395,61 @@ impl StatusIndicator<'_> {
         self
     }
 
+    fn timing_spans(&self, elapsed: &str, interrupt_suffix: Option<&str>) -> Vec<Span<'static>> {
+        let mut spans = Vec::new();
+        if self.show_interrupt_hint
+            && self.row.show_interrupt_hint
+            && let Some(binding) = self.row.interrupt_binding
+            && let Some(suffix) = interrupt_suffix
+        {
+            spans.push(format!("({elapsed} • ").dim());
+            spans.extend(binding.spans());
+            spans.push(format!("{suffix})").dim());
+        } else {
+            spans.push(format!("({elapsed})").dim());
+        }
+        if let Some(speed) = &self.row.recent_generation_speed {
+            spans.push(format!(" · {speed}").dim());
+        }
+        spans
+    }
+
+    fn compact_line(&self, prefix: Vec<Span<'static>>, elapsed: &str, width: u16) -> Line<'static> {
+        let width = usize::from(width);
+        let mut line = Line::default();
+        for hint in [Some(" to interrupt"), Some(""), None] {
+            let suffix = self.timing_spans(elapsed, hint);
+            line = Line::from(prefix.clone());
+            line.spans.extend(suffix.clone());
+            if line_width(&line) <= width {
+                break;
+            }
+            if hint.is_none() {
+                // Keep the clock and metric readable even with a verbose task header.
+                let suffix = Line::from(suffix);
+                let available = width.saturating_sub(line_width(&suffix) + 1);
+                line =
+                    truncate_line_with_ellipsis_if_overflow(Line::from(prefix.clone()), available);
+                if available > 0 {
+                    line.spans.push(" ".into());
+                }
+                line.spans.extend(suffix.spans);
+            }
+        }
+        if let Some(message) = &self.row.inline_message {
+            line.spans.extend([" · ".dim(), message.clone().dim()]);
+        }
+        truncate_line_with_ellipsis_if_overflow(line, width)
+    }
+
     // Share width decisions between height measurement and rendering, including
     // wide Unicode characters, remapped interrupt hints, and elapsed-time text.
     fn lines(&self, width: u16) -> Vec<Line<'static>> {
         let row = self.row;
         let now = row.prepared_at.unwrap_or_else(Instant::now);
-        let elapsed_duration = self.timer.display_elapsed_at(now);
+        let elapsed_duration = self
+            .elapsed_override
+            .unwrap_or_else(|| self.timer.display_elapsed_at(now));
         let pretty_elapsed = fmt_elapsed_compact(elapsed_duration.as_secs());
         let progress =
             MotionMode::from_animations_enabled(row.animations_enabled && row.effects.progress);
@@ -392,6 +465,7 @@ impl StatusIndicator<'_> {
             spans.push(" ".into());
         }
         spans.extend(row.header_spans(now, label_columns));
+        if self.single_line { if !spans.is_empty() { spans.push(" ".into()); } return vec![self.compact_line(spans, &pretty_elapsed, width)]; }
         if let Some(interrupt_binding) = self.interrupt_binding {
             let mut shortcut = interrupt_binding.spans();
             if self.escape_leaves_insert_mode && interrupt_binding.is_press(KeyCode::Esc.into()) {
@@ -434,6 +508,7 @@ impl StatusIndicator<'_> {
         } else {
             spans.push(format!(" ({pretty_elapsed})").dim());
         }
+        if let Some(speed) = &row.recent_generation_speed { spans.push(format!(" · {speed}").dim()); }
         // Don't let the overflow ellipsis of optional context replace part of the shortcut.
         if let Some(message) = &row.inline_message
             && spans.iter().map(span_width).sum::<usize>() < usize::from(width)
@@ -553,6 +628,7 @@ mod tests {
             timer: &timer,
             elapsed_override: None,
             show_interrupt_hint: true,
+            interrupt_binding: None, escape_leaves_insert_mode: false,
             single_line: false,
         };
         let header = indicator.lines(120)[0].to_string();
@@ -585,6 +661,7 @@ mod tests {
             timer: &timer,
             elapsed_override: None,
             show_interrupt_hint: true,
+            interrupt_binding: None, escape_leaves_insert_mode: false,
             single_line: false,
         }
         .lines(120)[0]
@@ -656,6 +733,7 @@ mod tests {
                 timer: &timer,
                 elapsed_override: None,
                 show_interrupt_hint: true,
+            interrupt_binding: None, escape_leaves_insert_mode: false,
                 single_line: false,
             }
             .lines(width)[0]
