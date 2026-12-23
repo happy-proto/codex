@@ -75,7 +75,7 @@ impl ChatWidget {
                     .into(),
             );
         }
-        if let Some(warning) = self.model_menu_warning_line(CODEX_CLI_VERSION) {
+        if let Some(warning) = self.model_menu_warning_line(crate::version::cli_version()) {
             header.push(warning);
         }
         self.model_picker_header(header)
