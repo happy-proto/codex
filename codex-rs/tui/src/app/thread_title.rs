@@ -47,6 +47,7 @@ use tokio_util::sync::CancellationToken;
 
 pub(super) const THREAD_TITLE_MAX_CHARS: usize = 36;
 const THREAD_TITLE_MODEL: &str = "gpt-5.6-luna";
+const THREAD_TITLE_RECENT_MESSAGES: usize = 8;
 const TITLE_INPUT_MAX_CHARS: usize = 2_000;
 
 #[derive(Deserialize)]
