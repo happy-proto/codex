@@ -48,8 +48,7 @@ impl ChatWidget {
             &mut self.turn_lifecycle.rendered_completion_turn_ids,
             elapsed,
             live.then(Local::now),
-        )
-        ?;
+        )?;
         let generation_speed = (turn.status == TurnStatus::Completed && turn.error.is_none())
             .then(|| {
                 self.thread_id.and_then(|thread_id| {
