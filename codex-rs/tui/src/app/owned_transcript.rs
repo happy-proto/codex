@@ -1220,7 +1220,7 @@ impl App {
                 ComposerRenderOptions {
                     footer: footer.as_ref(),
                     rendered_selection: Some(&chat_widget.rendered_selection),
-                    ..options(view.has_active_interaction())
+                    ..options(view.has_active_interaction(), working_tip)
                 },
             );
         }
