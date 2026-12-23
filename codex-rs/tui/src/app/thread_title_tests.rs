@@ -1,9 +1,7 @@
 use super::THREAD_TITLE_MAX_CHARS;
 use super::parse_thread_title;
-use super::rename_suggestion_prompt;
-use super::thread_title_prompt;
-use super::recent_conversation_messages;
 use super::recent_conversation_thread_title_prompt;
+use super::rename_suggestion_prompt;
 use super::thread_title_prompt;
 use crate::app::session_lifecycle::ThreadAttachPresentation;
 use crate::app::test_support::make_test_app;
@@ -470,12 +468,12 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
     );
     let server = wiremock::MockServer::start().await;
     let (user_message, title_message) = match scenario {
-        TitleScenario::Fallback => (
-            "Fix the **login**\n[timeout](https://example.test/issue)",
-            "{}",
-        ),
         TitleScenario::Suggestion => ("Do it", r#"{"title":"Sidebar preview fixes"}"#),
-        TitleScenario::Automatic | TitleScenario::ManualRename | TitleScenario::OverviewRename => {
+        TitleScenario::Automatic
+        | TitleScenario::BackgroundAutomatic
+        | TitleScenario::UnchangedModel
+        | TitleScenario::ManualRename
+        | TitleScenario::OverviewRename => {
             ("Fix the login timeout", r#"{"title":"Fix login timeout"}"#)
         }
     };
@@ -887,7 +885,12 @@ async fn check_thread_title_generation(scenario: TitleScenario) -> color_eyre::R
     );
     let inputs = request.message_input_texts("user");
     if automatic {
-        assert!(request.body_json().to_string().contains("expired session token"));
+        assert!(
+            request
+                .body_json()
+                .to_string()
+                .contains("expired session token")
+        );
     } else {
         let prompt = inputs
             .iter()

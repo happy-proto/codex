@@ -403,6 +403,7 @@ async fn failed_background_validation_releases_only_the_requested_subscription()
             saved.is_some() || provider == "gateway",
         );
         let caller = client.request_handle();
+        let routes = std::collections::HashMap::new();
         let mut call = Box::pin(execute_inner(
             caller.clone(),
             &caller,
@@ -419,6 +420,7 @@ async fn failed_background_validation_releases_only_the_requested_subscription()
             features,
             broadcast::channel(/*capacity*/ 1).1,
             Some(ToolOrigin::AppServer(&tx)),
+            &routes,
         ));
         let mut released = false;
         let error = loop {

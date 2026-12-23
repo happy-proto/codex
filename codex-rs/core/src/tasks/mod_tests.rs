@@ -352,9 +352,11 @@ async fn generation_speed_reporter_stops_before_turn_finalization_can_claim_a_ne
     services.state_db = Some(db);
     services.extensions = Arc::new(extensions.build());
     let finish = Arc::new(Notify::new());
-      session.spawn_held_turn(turn_context, TurnKind::Regular, Arc::clone(&finish)).await;
-      tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-      finish.notify_one();
+    session
+        .spawn_held_turn(turn_context, TurnKind::Regular, Arc::clone(&finish))
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    finish.notify_one();
     let speed = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await?;
     assert_eq!(speed, Some(Some(42.0)));
     Ok(())
