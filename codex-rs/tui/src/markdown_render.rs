@@ -2648,10 +2648,11 @@ impl<'a, 'policy> Writer<'a, 'policy> {
         source: LinkSource,
         width: usize,
     ) {
-        let terminal_file = if preferences::document_links_enabled() {
-            None
-        } else {
+        let terminal_file = if preferences::document_links() == preferences::DocumentLinks::Disabled
+        {
             local_link_url(destination, self.cwd.as_deref())
+        } else {
+            None
         };
         let (line, columns) = if let Some(cell) = self
             .table_state
