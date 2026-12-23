@@ -1019,9 +1019,11 @@ impl TurnRequestProcessor {
                     StartIfIdleSubmission::Started {
                         turn_id,
                         root_turn_id,
+                        user_item_uuid,
                     } => TurnInputSubmission::Started {
                         turn_id,
                         root_turn_id,
+                        user_item_uuid,
                     },
                     StartIfIdleSubmission::NotSubmitted { reason } => {
                         TurnInputSubmission::NotSubmitted { reason }
