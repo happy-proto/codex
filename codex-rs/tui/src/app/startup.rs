@@ -1363,7 +1363,11 @@ See the Codex keymap documentation for supported actions and examples."
         });
         let runtime_keymap = startup_try!(runtime_keymap);
         #[cfg(not(debug_assertions))]
-        crate::updates::start_update_check(&config, app_event_tx.clone());
+        crate::updates::start_update_check(
+            &local_settings,
+            environment_manager.http_client_factory().network_policy(),
+            app_event_tx.clone(),
+        );
 
         let agents_overview =
             agents_overview::AgentsOverviewState::new(local_settings.tui.agents_overview_grouping);
