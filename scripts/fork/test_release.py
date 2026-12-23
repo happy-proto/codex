@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import pty
+import shutil
 import signal
 import subprocess
 import sys
@@ -706,6 +707,9 @@ class InstallerTests(unittest.TestCase):
         tools = self.root / "tools"
         tools.mkdir()
         self.tools = tools
+        # 隔离 axel 和 gh 后，GNU tar 仍需通过 PATH 调用 xz。
+        if xz := shutil.which("xz"):
+            (tools / "xz").symlink_to(xz)
         self.executable(
             tools / "gh",
             """#!/bin/sh
