@@ -1,5 +1,8 @@
 use crate::app_server_session::inherit_thread_start_settings;
 use crate::app_server_session::request_thread_start_with_history_fallback;
+use crate::dynamic_tools::BackgroundConfig;
+use crate::dynamic_tools::BackgroundModel;
+use crate::dynamic_tools::background_turn_program;
 use crate::dynamic_tools::prepare_delegated_prompt;
 use crate::dynamic_tools::resume_delegation_target;
 use crate::dynamic_tools::same_thread_id;
@@ -18,6 +21,7 @@ use codex_app_server_protocol::ThreadReadResponse;
 use codex_app_server_protocol::ThreadStartParams;
 use codex_app_server_protocol::ThreadStatus;
 use codex_app_server_protocol::TurnEnvironmentParams;
+use codex_features::Features;
 use codex_utils_home_dir::find_codex_home;
 use codex_utils_path_uri::LegacyAppPathString;
 use color_eyre::eyre::Result;
@@ -429,6 +433,7 @@ impl TaskClient<'_> {
         let (_sender, updates) = tokio::sync::broadcast::channel(1);
         crate::dynamic_tools::execute_inner(
             self.handle(),
+            &self.handle(),
             DynamicToolCallParams {
                 supported_result_format: None,
                 thread_id: std::env::var("CODEX_THREAD_ID").unwrap_or_default(),
@@ -478,6 +483,7 @@ impl TaskClient<'_> {
         prompt: String,
         model: Option<String>,
         sandbox_policy: Option<&SandboxPolicy>,
+        program: Option<codex_app_server_protocol::CyberAccessProgram>,
     ) -> Result<Value> {
         let result = self
             .rpc(
@@ -487,6 +493,7 @@ impl TaskClient<'_> {
                     "input": [],
                     "model": model,
                     "sandboxPolicy": sandbox_policy,
+                    "cyberAccessProgram": program,
                     "toolOutput": {
                         "name": tool,
                         "kind": "delegation",
@@ -586,7 +593,7 @@ impl TaskClient<'_> {
                 } else {
                     self.read(&source).await?;
                 }
-                let target =
+                let mut target =
                     serde_json::from_value::<ThreadReadResponse>(self.read(&thread_id).await?)?
                         .thread;
                 // A loaded thread can accept a turn before it has a rollout to resume.
@@ -601,16 +608,42 @@ impl TaskClient<'_> {
                             "target is no longer available for delegation; inspect its status before retrying"
                         ));
                     }
-                    resume_delegation_target(&self.handle(), &thread_id, /*config*/ None)
-                        .await
-                        .map_err(|err| eyre!(err))?;
+                    let (_, resumed) =
+                        resume_delegation_target(&self.handle(), &thread_id, /*config*/ None)
+                            .await
+                            .map_err(|err| eyre!(err))?;
+                    let saved = target;
+                    target = resumed.thread;
+                    target.attached_to_thread_id =
+                        target.attached_to_thread_id.or(saved.attached_to_thread_id);
+                    target.daybreak_enabled = target.daybreak_enabled.or(saved.daybreak_enabled);
+                    target.model = Some(resumed.model);
+                    target.model_provider = resumed.model_provider;
                 }
+                let program = background_turn_program(
+                    &Features::with_defaults(),
+                    &self.handle(),
+                    &target,
+                    BackgroundModel {
+                        model: model
+                            .as_deref()
+                            .or(target.model.as_deref())
+                            .unwrap_or_default(),
+                        provider: &target.model_provider,
+                        supports_selector: false,
+                    },
+                    target.daybreak_enabled,
+                    BackgroundConfig::Resumed(&target.cwd),
+                )
+                .await
+                .map_err(|err| eyre!(err))?;
                 self.start_turn(
                     &thread_id,
                     "send_message_to_thread",
                     prompt,
                     model,
                     /*sandbox_policy*/ None,
+                    program,
                 )
                 .await
             }
@@ -670,6 +703,16 @@ impl TaskClient<'_> {
                 } else {
                     None
                 };
+                let features = Features::with_defaults();
+                let config = crate::dynamic_tools::background_defaults(
+                    &features,
+                    &self.handle(),
+                    thread.cwd.as_path(),
+                    &mut params,
+                )
+                .await
+                .map_err(|err| eyre!(err))?;
+                let daybreak = params.daybreak_enabled;
                 let (started, _, _) = request_thread_start_with_history_fallback(
                     &self.handle(),
                     RequestId::String(Uuid::new_v4().to_string()),
@@ -703,6 +746,20 @@ impl TaskClient<'_> {
                 } else {
                     None
                 };
+                let program = background_turn_program(
+                    &features,
+                    &self.handle(),
+                    &started.thread,
+                    BackgroundModel {
+                        model: &started.model,
+                        provider: &started.model_provider,
+                        supports_selector: false,
+                    },
+                    started.thread.daybreak_enabled.or(daybreak),
+                    config,
+                )
+                .await
+                .map_err(|err| eyre!("created thread {id} without starting a turn: {err}"))?;
                 let mut warnings = Vec::new();
                 if let Some(title) = title
                     && let Err(err) = self
@@ -718,6 +775,7 @@ impl TaskClient<'_> {
                         prompt,
                         /*model*/ None,
                         turn_params.sandbox_policy.as_ref(),
+                        program,
                     )
                     .await
                     .wrap_err_with(|| {

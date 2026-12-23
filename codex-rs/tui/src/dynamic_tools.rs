@@ -639,27 +639,13 @@ pub(crate) async fn execute_inner(
             thread_start_params.cwd = Some(source_thread.cwd.as_str().to_owned());
             thread_start_params.project_id = source_thread.project_id.clone();
             thread_start_params.ephemeral = Some(source_thread.ephemeral);
-            let mut config = BackgroundConfig::Current;
-            if features.enabled(Feature::CliDaybreak)
-                && thread_start_params.daybreak_enabled.is_none()
-            {
-                let defaults = crate::config_update::read_effective_config_if_supported(
-                    handle.clone(),
-                    source_thread.cwd.as_path(),
-                )
-                .await
-                .map_err(|error| error.to_string())?;
-                if defaults.is_none() {
-                    config = BackgroundConfig::Legacy;
-                }
-                thread_start_params.daybreak_enabled = defaults.and_then(|defaults| {
-                    defaults
-                        .config
-                        .additional
-                        .get("daybreak")
-                        .and_then(Value::as_bool)
-                });
-            }
+            let config = background_defaults(
+                &features,
+                &handle,
+                source_thread.cwd.as_path(),
+                &mut thread_start_params,
+            )
+            .await?;
             thread_start_params.history_mode = (source_thread.history_mode
                 == ThreadHistoryMode::Paginated)
                 .then_some(ThreadHistoryMode::Paginated);
@@ -1627,19 +1613,45 @@ async fn start_turn(
     .await
 }
 
-enum BackgroundConfig<'a> {
+pub(crate) async fn background_defaults(
+    features: &Features,
+    handle: &AppServerRequestHandle,
+    cwd: &std::path::Path,
+    thread_start_params: &mut ThreadStartParams,
+) -> Result<BackgroundConfig<'static>, String> {
+    let mut config = BackgroundConfig::Current;
+    if features.enabled(Feature::CliDaybreak) && thread_start_params.daybreak_enabled.is_none() {
+        let defaults =
+            crate::config_update::read_effective_config_if_supported(handle.clone(), cwd)
+                .await
+                .map_err(|error| error.to_string())?;
+        if defaults.is_none() {
+            config = BackgroundConfig::Legacy;
+        }
+        thread_start_params.daybreak_enabled = defaults.and_then(|defaults| {
+            defaults
+                .config
+                .additional
+                .get("daybreak")
+                .and_then(Value::as_bool)
+        });
+    }
+    Ok(config)
+}
+
+pub(crate) enum BackgroundConfig<'a> {
     Current,
     Legacy,
     Resumed(&'a LegacyAppPathString),
 }
 
-struct BackgroundModel<'a> {
-    model: &'a str,
-    provider: &'a str,
-    supports_selector: bool,
+pub(crate) struct BackgroundModel<'a> {
+    pub(crate) model: &'a str,
+    pub(crate) provider: &'a str,
+    pub(crate) supports_selector: bool,
 }
 
-async fn background_turn_program(
+pub(crate) async fn background_turn_program(
     features: &Features,
     handle: &AppServerRequestHandle,
     thread: &Thread,
