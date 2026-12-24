@@ -52,7 +52,6 @@ pub(super) struct ConversationFrame {
     pub(super) sidebar_input: Option<sidebar::SidebarInputState>,
     pub(super) sidebar_targets: Vec<(SidebarTarget, Rect)>,
     pub(super) close_buttons: [Rect; 2],
-    shared_footer: Option<Rect>,
     /// A dialog can obscure neighboring content in the terminal's completed buffer.
     behind_dialog: Option<ratatui::buffer::Buffer>,
     caller_images: Vec<ImagePlacement>,
@@ -101,7 +100,6 @@ pub(super) struct PreparedConversation {
     hint_focus: HintFocus,
     floating_shortcuts: bool,
     area: Rect,
-    shared_footer: Option<Rect>,
     transcript_width: u16,
     composer: Option<ComposerState>,
     composer_hint: Option<HyperlinkLine>,
@@ -147,10 +145,7 @@ impl PreparedConversation {
         }
         chat_widget.note_rendered_width(self.area.width);
         if let Some(position) = bottom.cursor_pos(bottom_area)
-            && (self.area.contains(position.into())
-                || self
-                    .shared_footer
-                    .is_some_and(|area| area.contains(position.into())))
+            && self.area.contains(position.into())
         {
             frame.set_cursor_style(bottom.cursor_style(bottom_area));
             frame.set_cursor_position(position);
@@ -323,15 +318,7 @@ impl App {
     }
 
     pub(super) fn sync_owned_transcript(&mut self, width: u16) -> bool {
-        let view = self.thread_views.current_mut();
-        let completion = view.transcript_cells.last().and_then(|cell| {
-            cell.as_any().downcast_ref::<crate::history_cell::FinalMessageSeparator>()
-        });
-        let has_disclosure = view.transcript_view.has_completion_disclosure(&view.transcript_cells);
-        let hide_completion = view.chat_widget.set_workspace_completion(completion, has_disclosure)
-            && self.conversation_frame.shared_footer.is_some();
-        view.transcript_view.set_workspace_completion(&view.transcript_cells, hide_completion);
-        view.sync_owned_transcript(
+        self.thread_views.current_mut().sync_owned_transcript(
             width,
             &self.local_settings,
             &self.keymap,
@@ -396,10 +383,6 @@ impl App {
         self.conversation_frame.command_center = center;
         let content = available.unwrap_or_default();
         let layout = available.and_then(|area| sidebar::paint_layout(self, tui, area));
-        self.conversation_frame.shared_footer = match &layout {
-            Some(sidebar::SidebarLayout::Chat(panes)) => Some(panes.footer),
-            _ => None,
-        };
         let displayed = self.current_displayed_thread_id();
         let chat = match displayed.and_then(|id| self.side_pair_key(id)) {
             Some(child) if Some(child) == displayed => TabState::Active,
@@ -609,7 +592,6 @@ impl App {
                                     frame,
                                     &self.local_settings,
                                     &self.keymap,
-                                    &frames,
                                     watch_only,
                                 );
                             },
@@ -872,7 +854,7 @@ impl App {
             if let Some(divider) = divider {
                 side_pane::paint_divider(
                     frame,
-                    divider,
+                    divider.x,
                     self.divider_drag.filter(|drag| !drag.is_center()),
                     highlight_divider,
                 );
@@ -906,7 +888,7 @@ impl App {
                 if available.is_some() {
                     side_pane::paint_divider(
                         frame,
-                        Rect::new(center.right(), center.y, 1, center.height),
+                        center.right(),
                         self.divider_drag.filter(|drag| drag.is_center()),
                         highlight_center,
                     );
@@ -988,7 +970,6 @@ impl App {
             hint_focus: HintFocus::Active,
             floating_shortcuts: false,
             area,
-            shared_footer: self.conversation_frame.shared_footer,
             transcript_width,
             composer,
             composer_hint,
@@ -1031,8 +1012,6 @@ impl App {
         let mut composer_gap = (!self.chat_widget.has_active_view()
             && !self.chat_widget.is_read_only_view())
         .then(crate::bottom_pane::ComposerGap::default);
-        let shared_footer = self.conversation_frame.shared_footer;
-        let footer_area = shared_footer.unwrap_or(area);
         let prompt_footer = if self.pane_resize.is_some() {
             Some(crate::bottom_pane::TranscriptFooter {
                 text: side_pane::RESIZE_HINT.into(),
@@ -1040,7 +1019,7 @@ impl App {
                 focus: crate::bottom_pane::TranscriptFocus::Keyboard,
             })
         } else {
-            self.prompt_navigation_footer(footer_area.width.saturating_sub(/*rhs*/ 2))
+            self.prompt_navigation_footer(area.width.saturating_sub(/*rhs*/ 2))
         };
         let agents_overview_present = self.agents_overview_present();
         let unfocused = self.workspace_center_owns_input()
@@ -1070,7 +1049,7 @@ impl App {
         let chat_widget = &thread_view.chat_widget;
         let view = &mut thread_view.transcript_view;
         let active_key = chat_widget.active_cell_transcript_key();
-        let footer_width = crate::bottom_pane::inset_footer_hint_area(footer_area).width;
+        let footer_width = crate::bottom_pane::inset_footer_hint_area(area).width;
         // Measure the composer to find the space available for transcript rows.
         // Painting those rows tells us whether newer activity is still hidden,
         // which can change the footer hint and the composer's measured height.
@@ -1078,7 +1057,6 @@ impl App {
         let max_composer_height = side_pane::composer_height_limit(area.height);
         let options = |interacting, working_tip| ComposerRenderOptions {
             unfocused,
-            shared_footer,
             max_height: Some(max_composer_height),
             overlay_top: area.top(),
             floating_shortcuts: prepared.floating_shortcuts,
@@ -1139,8 +1117,7 @@ impl App {
             completion_tip,
         );
         if let Some(gap) = composer_gap.as_mut() {
-            gap.needs_separator = shared_footer.is_none() && rows_above_composer > 1
-                // Keep the tip under the pointer when selection hints or copy feedback appear.
+            gap.needs_separator = rows_above_composer > 1
                 && prepared.turn_tip.is_none()
                 && chat_widget.no_modal_or_popup_active()
                 && view.composer_gap_has_content(transcript_width, hint, now);
@@ -1212,18 +1189,6 @@ impl App {
             reader.render_body(transcript_area, frame.buffer);
         }
         bottom.render(bottom_area, frame.buffer);
-        if let Some(shared) = shared_footer {
-            ratatui::widgets::Clear.render(shared, frame.buffer);
-            chat_widget.render_shared_footer(
-                shared,
-                frame.buffer,
-                ComposerRenderOptions {
-                    footer: footer.as_ref(),
-                    rendered_selection: Some(&chat_widget.rendered_selection),
-                    ..options(view.has_active_interaction(), working_tip)
-                },
-            );
-        }
         if let (Some(tip), Some(area)) = (completion_tip, completion_tip_area) {
             tip.render(area, frame.buffer);
         }

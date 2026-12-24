@@ -323,27 +323,6 @@ impl StatusIndicatorWidget {
             timer,
             interrupt_binding: self.interrupt_binding.filter(|_| self.show_interrupt_hint),
             escape_leaves_insert_mode: false,
-            elapsed_override: None,
-            single_line: false,
-        }
-    }
-
-    /// Keep the native activity presentation in a fixed-height docked status row.
-    pub(crate) fn compact_with_elapsed<'a>(
-        &'a self,
-        timer: &'a StatusTimer,
-        elapsed: Duration,
-        show_interrupt_hint: bool,
-    ) -> impl Renderable + 'a {
-        StatusIndicator {
-            row: self,
-            timer,
-            elapsed_override: Some(elapsed),
-            interrupt_binding: self
-                .interrupt_binding
-                .filter(|_| self.show_interrupt_hint && show_interrupt_hint),
-            escape_leaves_insert_mode: false,
-            single_line: true,
         }
     }
 
@@ -381,8 +360,6 @@ pub(crate) struct StatusIndicator<'a> {
     escape_leaves_insert_mode: bool,
     row: &'a StatusIndicatorWidget,
     timer: &'a StatusTimer,
-    elapsed_override: Option<Duration>,
-    single_line: bool,
 }
 
 impl StatusIndicator<'_> {
@@ -421,9 +398,7 @@ impl StatusIndicator<'_> {
         let mut suffix = Line::from(self.timing_spans(elapsed, true));
         let width = usize::from(width);
         // Reserve the clock and speed before clipping a long reasoning header.
-        if (self.single_line
-            || self.row.recent_generation_speed.is_some()
-            || self.row.header.is_reasoning())
+        if (self.row.recent_generation_speed.is_some() || self.row.header.is_reasoning())
             && line_width(&line) + line_width(&suffix) > width
         {
             suffix = Line::from(self.timing_spans(elapsed, false));
@@ -447,9 +422,7 @@ impl StatusIndicator<'_> {
     fn lines(&self, width: u16) -> Vec<Line<'static>> {
         let row = self.row;
         let now = row.prepared_at.unwrap_or_else(Instant::now);
-        let elapsed_duration = self
-            .elapsed_override
-            .unwrap_or_else(|| self.timer.display_elapsed_at(now));
+        let elapsed_duration = self.timer.display_elapsed_at(now);
         let pretty_elapsed = fmt_elapsed_compact(elapsed_duration.as_secs());
         let progress =
             MotionMode::from_animations_enabled(row.animations_enabled && row.effects.progress);
@@ -465,10 +438,7 @@ impl StatusIndicator<'_> {
             spans.push(" ".into());
         }
         spans.extend(row.header_spans(now, label_columns));
-        let mut header = if self.single_line
-            || row.recent_generation_speed.is_some()
-            || row.header.is_reasoning()
-        {
+        let mut header = if row.recent_generation_speed.is_some() || row.header.is_reasoning() {
             if !spans.is_empty() {
                 spans.push(" ".into());
             }
@@ -529,12 +499,6 @@ impl StatusIndicator<'_> {
 
             Line::from(spans)
         };
-        if self.single_line {
-            return vec![truncate_line_with_ellipsis_if_overflow(
-                header,
-                usize::from(width),
-            )];
-        }
         let mut hook_overflow = None;
         if let Some(message) = &row.hook_status_message {
             if line_width(&header) + display_width(" · ") + display_width(message)
@@ -583,7 +547,9 @@ impl Renderable for StatusIndicator<'_> {
             Some(Duration::from_millis(32))
         } else {
             self.timer.next_tick_delay(Instant::now()).or_else(|| {
-                (self.elapsed_override.is_some() || self.row.retry_wait().is_some())
+                self.row
+                    .retry_wait()
+                    .is_some()
                     .then_some(Duration::from_secs(1))
             })
         };
@@ -648,10 +614,8 @@ mod tests {
         let indicator = StatusIndicator {
             row: &row,
             timer: &timer,
-            elapsed_override: None,
             interrupt_binding: row.interrupt_binding,
             escape_leaves_insert_mode: false,
-            single_line: false,
         };
         let header = indicator.lines(120)[0].to_string();
         assert!(header.starts_with("Retrying in 7m 29s (2/100)"));
@@ -712,10 +676,8 @@ mod tests {
         let rendered = StatusIndicator {
             row: &row,
             timer: &timer,
-            elapsed_override: None,
             interrupt_binding: row.interrupt_binding,
             escape_leaves_insert_mode: false,
-            single_line: false,
         }
         .lines(120)[0]
             .to_string();
@@ -785,23 +747,14 @@ mod tests {
         row.set_recent_generation_speed(Some("42.3 token/s".into()));
         for title in ["Working".to_owned(), "正在检查消息发送逻辑".repeat(50)] {
             row.update_header(title);
-            for single_line in [false, true] {
-                let status = StatusIndicator {
-                    row: &row,
-                    timer: &timer,
-                    elapsed_override: Some(Duration::ZERO),
-                    interrupt_binding: row.interrupt_binding,
-                    escape_leaves_insert_mode: false,
-                    single_line,
-                };
-                for width in [20, 32, 40] {
-                    let lines = status.lines(width);
-                    assert_eq!(lines.len(), 1);
-                    let text = lines[0].to_string();
-                    assert!(text.ends_with("(0s) · 42.3 token/s"), "{text}");
-                    assert!(!text.contains("esc"));
-                    assert!(display_width(&text) <= usize::from(width));
-                }
+            let status = row.with_timer(&timer);
+            for width in [20, 32, 40] {
+                let lines = status.lines(width);
+                assert_eq!(lines.len(), 1);
+                let text = lines[0].to_string();
+                assert!(text.ends_with("(0s) · 42.3 token/s"), "{text}");
+                assert!(!text.contains("esc"));
+                assert!(display_width(&text) <= usize::from(width));
             }
         }
     }
@@ -822,10 +775,8 @@ mod tests {
             StatusIndicator {
                 row,
                 timer: &timer,
-                elapsed_override: None,
                 interrupt_binding: row.interrupt_binding,
                 escape_leaves_insert_mode: false,
-                single_line: false,
             }
             .lines(width)[0]
                 .to_string()

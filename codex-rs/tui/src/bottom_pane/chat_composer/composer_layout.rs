@@ -204,10 +204,7 @@ impl ChatComposer {
         area: Rect,
         options: ComposerRenderOptions<'_>,
     ) -> Option<(u16, u16)> {
-        let mut layout = self.layout_with_options(area, options);
-        if let Some(shared) = options.shared_footer {
-            layout.footer = self.shared_footer_areas(shared).1;
-        }
+        let layout = self.layout_with_options(area, options);
         if let Some(footer) = options.footer.filter(|footer| footer.has_keyboard_focus()) {
             let area = inset_footer_hint_area(layout.footer);
             return footer
