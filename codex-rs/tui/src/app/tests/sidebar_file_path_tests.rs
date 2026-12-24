@@ -481,7 +481,6 @@ async fn parking_preserves_link_rows_under_the_current_preview_policy() -> Resul
         /*x*/ 0, /*y*/ 0, /*width*/ 20, /*height*/ 16,
     );
     let layout = SidePaneLayout {
-        footer: Rect::default(),
         passive: area,
         passive_thread: codex_protocol::ThreadId::new(),
         focused: Rect::default(),
@@ -511,7 +510,6 @@ async fn parking_preserves_link_rows_under_the_current_preview_policy() -> Resul
                 &mut frame,
                 &app.local_settings,
                 &app.keymap,
-                &crate::tui::FrameRequester::test_dummy(),
                 /*watch_only*/ true,
             );
             let parked = buffer_text(frame.buffer);
