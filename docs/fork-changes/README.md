@@ -25,7 +25,6 @@
 | 0017 | [OpenAI 模型请求专用代理](0017-openai-proxy.md) |
 | 0018 | [每次重试等待提示](0018-advised-retry-visibility.md) |
 | 0019 | [容量错误缺省等待重试](0019-overload-default-retry.md) |
-| 0020 | [WebSocket 消息过大错误](0020-websocket-message-size.md) |
 | 0021 | [daemon 关停拒绝后的 TUI 重连](0021-daemon-shutdown-recovery.md) |
 | 0022 | [terminfo 颜色能力回退](0022-terminfo-color-detection.md) |
 | 0023 | [通过 @ 选择插件提供的 skill](0023-at-plugin-skills.md) |
