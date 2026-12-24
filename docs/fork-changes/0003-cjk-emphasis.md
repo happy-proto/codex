@@ -20,5 +20,5 @@
 ## 上游同步
 
 仅覆盖 fork CLI，不改变官方 Desktop 或存储内容。
-关注 Markdown parser、流式合并和源位置映射变化；上游吸收时用同一组保护边界和复制测试确认等价。
+关注 Markdown parser、流式合并和源位置映射变化。用同一组保护边界和复制测试确认等价。
 上游关联：[Issue #37531](https://github.com/openai/codex/issues/37531)；历史讨论：[PR #7](https://github.com/happy-proto/codex/pull/7)。

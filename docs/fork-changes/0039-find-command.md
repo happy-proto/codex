@@ -16,4 +16,4 @@
 
 `workspace_find_command_opens_search_without_a_key_binding` 由 CI 的 `workspace_` 过滤器运行，
 覆盖解绑 F3 后在两种模式下输入命令。手动验证时用 Ctrl+P、Ctrl+N 切换匹配，Esc 退出。
-同步时核对上游搜索入口、命令可用条件和侧边会话命令列表。若上游新增同名命令，检查行为后合并。
+同步时核对上游搜索入口、命令可用条件和侧边会话命令列表。

@@ -34,5 +34,5 @@ TUI 原先只恢复传输错误，这类拒绝会沿请求错误路径传播并�
 `shutdown_recovery_does_not_mask_other_server_errors_or_reconnect_embedded` 覆盖错误分类与内嵌边界。
 fork CI 运行完整 `app::tests::disconnect::` 测试组。
 
-同步上游时检查公共恢复入口和 `thread/resume` 的错误分支；若上游已覆盖关停拒绝，
-移除重复逻辑并保留行为回归测试。不要仅按 `-32600` 判断关停，以免掩盖其它请求错误。
+同步上游时检查公共恢复入口和 `thread/resume` 的错误分支。
+不要仅按 `-32600` 判断关停，以免掩盖其它请求错误。
