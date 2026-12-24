@@ -570,7 +570,7 @@ pub(crate) struct ChatWidget {
     pub(crate) daybreak_enabled: bool,
     app_event_tx: AppEventSender,
     codex_op_target: CodexOpTarget,
-    pub(crate) bottom_pane: BottomPane,
+    bottom_pane: BottomPane,
     transcript: TranscriptState,
     pub(crate) needs_config_rebuild: bool,
     config: Config,

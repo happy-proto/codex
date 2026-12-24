@@ -108,10 +108,6 @@ pub(super) struct CachedProjectRootName {
 }
 
 impl ChatWidget {
-    pub(crate) fn shared_status_height(&self, width: u16) -> u16 {
-        self.bottom_pane.shared_status_height(width)
-    }
-
     pub(super) fn owns_terminal_surfaces(&self) -> bool {
         self.app_event_tx.view_focused() && !self.app_event_tx.voice_only.load(Ordering::Relaxed)
     }

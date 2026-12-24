@@ -28,7 +28,6 @@
 | 0022 | [terminfo 颜色能力回退](0022-terminfo-color-detection.md) |
 | 0023 | [通过 @ 选择插件提供的 skill](0023-at-plugin-skills.md) |
 | 0024 | [首轮由 Agent 主动命名会话](0024-agent-thread-title.md) |
-| 0025 | [分栏任务状态与共享底栏](0025-workspace-status-and-footer.md) |
 | 0026 | [为所有模型开启输入框星光](0026-all-model-composer-stars.md) |
 | 0027 | [按项忽略 Cloud config](0027-ignore-cloud-config.md) |
 | 0028 | [Markdown 文件终端链接](0028-markdown-file-hyperlinks.md) |

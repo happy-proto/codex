@@ -81,10 +81,6 @@ mod unavailable_commands;
 #[path = "tests/view_routing_tests.rs"]
 mod view_routing_tests;
 pub(super) use view_routing_tests::make_routed_test_app;
-#[path = "tests/workspace_tests.rs"]
-mod workspace_tests;
-#[path = "tests/workspace_view_tests.rs"]
-mod workspace_view_tests;
 
 #[path = "tests/backend_sessions_tests.rs"]
 mod backend_sessions;
@@ -4457,26 +4453,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     }
     let wide = buffer_text(tui.terminal.previous_buffer());
     let (panel, _) = wide.rsplit_once('\n').expect("split frame has a footer");
-    // The mock side turn can remain active while we exercise pane layout.
-    // Preserve the status row in each snapshot without pinning its live text.
-    let side_layout = |frame: &str| {
-        frame
-            .lines()
-            .map(|line| {
-                if let Some((main, side)) = line.split_once('│')
-                    && (side.trim() == "• Ready"
-                        || side.trim_start().starts_with("Working (")
-                        || side.trim_start().starts_with("Worked for "))
-                {
-                    format!("{main}│<side turn status>")
-                } else {
-                    line.to_owned()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    assert_app_snapshot!("single_side_chat", side_layout(panel));
+    assert_app_snapshot!("single_side_chat", panel);
 
     let size = Size::new(/*width*/ 100, /*height*/ 18);
     let composer_gutter = |app: &mut App, tui: &mut crate::tui::Tui| -> Result<String> {
@@ -4686,7 +4663,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         app.transcript_view.end_select_mode();
         let reopened = side_frame(&mut app, &mut tui, size)?;
         assert!(
-            reopened.contains(child_row) && reopened.contains("child draft!"),
+            reopened.contains("child-29") && reopened.contains("child draft!"),
             "{reopened}"
         );
         assert_eq!(
@@ -4726,10 +4703,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         }
         frames.push(format!("{width} columns, reopened\n{reopened}"));
     }
-    assert_app_snapshot!(
-        "hide_and_reopen_side_conversation",
-        side_layout(&frames.join("\n\n"))
-    );
+    assert_app_snapshot!("hide_and_reopen_side_conversation", frames.join("\n\n"));
 
     // The parent is browsing a saved prompt and the child has a selection.
     let prefix = KeyCode::F(12).into();
@@ -4972,15 +4946,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         }
         side_frame(&mut app, &mut tui, wide)?;
         assert!(!app.key_chord_matcher.is_pending());
-        let footer = side_pane::layout(&app, &tui, wide.into())
-            .expect("side pane layout")
-            .footer;
-        let columns: Vec<_> = (0..footer.y).map(|y| divider_at(&tui, y)).collect();
-        for y in footer.y..wide.height {
-            assert!(
-                (0..wide.width).all(|x| tui.terminal.previous_buffer()[(x, y)].symbol() != "│")
-            );
-        }
+        let columns: Vec<_> = (0..wide.height).map(|y| divider_at(&tui, y)).collect();
         previews.push(*columns.iter().min().unwrap());
         assert_eq!(std::fs::read(&path).ok(), before);
         if let Some(area) = image {
@@ -5048,19 +5014,12 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     side_frame(&mut app, &mut tui, wide)?;
     assert_eq!(divider_at(&tui, 0), 197);
 
-    // The synthetic live turn starts at the epoch; keep wall-clock time out of snapshots.
-    let elapsed = regex_lite::Regex::new(r"Working \([^•\n]* •")?;
-    let keyboard_frame = |frame: String| {
-        elapsed
-            .replace_all(&frame, "Working (<elapsed> •")
-            .into_owned()
-    };
     keys!(prefix, zoom);
     assert!(app.conversation_frame.side_pane().is_none());
-    let zoomed = keyboard_frame(side_frame(&mut app, &mut tui, wide)?);
+    let zoomed = side_frame(&mut app, &mut tui, wide)?;
     keys!(prefix, zoom);
     assert!(app.conversation_frame.side_pane().is_some());
-    let restored = keyboard_frame(side_frame(&mut app, &mut tui, wide)?);
+    let restored = side_frame(&mut app, &mut tui, wide)?;
     assert_eq!(divider_at(&tui, 0), 197);
     keys!(prefix, zoom);
     keys!(toggle);
@@ -5073,11 +5032,9 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     tui.terminal = terminal_at(even);
     keys!(prefix, zoom);
     keys!(prefix, KeyCode::Char('=').into());
-    let equalized = keyboard_frame(side_frame(&mut app, &mut tui, even)?);
-    assert_app_snapshot!(
-        "keyboard_pane_widths",
-        format!("Zoomed\n{zoomed}\nRestored\n{restored}\nEqualized\n{equalized}")
-    );
+    let equalized = side_frame(&mut app, &mut tui, even)?;
+    let panes = format!("Zoomed\n{zoomed}\nRestored\n{restored}\nEqualized\n{equalized}");
+    assert_app_snapshot!("keyboard_pane_widths", normalize_working_snapshot(panes));
     assert_eq!(divider_at(&tui, 0), 99);
 
     // Minimize and maximize the side, move left, then maximize and minimize the main pane.
@@ -5131,9 +5088,10 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
     let resizing = side_frame(&mut app, &mut tui, even)?;
     let hint = resizing
         .lines()
-        .map(str::trim)
-        .find(|row| row.starts_with("Resize"));
-    insta::assert_snapshot!(hint.expect("resize hint in shared footer"), @"Resize · ←/h →/l · Shift+←/→ 10 cols · Enter/Esc done");
+        .filter_map(|row| row.split_once('│'))
+        .map(|(main, _)| main.trim())
+        .find(|main| main.starts_with("Resize"));
+    insta::assert_snapshot!(hint.expect("resize hint in main pane"), @"Resize · ←/h →/l · Shift+←/→ 10 cols · Enter/Esc done");
     let divider_bold = |tui: &tui::Tui| {
         let cell = &tui.terminal.previous_buffer()[(divider_at(tui, 4), 4)];
         cell.modifier.contains(ratatui::style::Modifier::BOLD)
@@ -5346,37 +5304,6 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
         1,
         "{finished}"
     );
-    app.enqueue_thread_notification(
-        parent,
-        ServerNotification::ItemCompleted(
-            codex_app_server_protocol::ItemCompletedNotification::new(
-                parent.to_string(),
-                turn.into(),
-                ThreadItemPayload::AgentMessage {
-                    file_environment: None,
-                    id: "after-command".into(),
-                    intelligent_ui: None,
-                    text: "Command finished.".into(),
-                    phase: None,
-                    memory_citation: None,
-                    delivery: None,
-                    questions: None,
-                    moderation: None,
-                },
-                None,
-                0,
-            ),
-        ),
-    )
-    .await?;
-    drain_app_events(&mut app, &mut tui, &mut app_server, &mut app_event_rx).await?;
-    let settled = side_frame(&mut app, &mut tui, size)?;
-    assert_eq!(
-        settled.matches("echo sidebar-check").count(),
-        1,
-        "{settled}"
-    );
-    assert_eq!(settled.matches("Command finished.").count(), 1, "{settled}");
     // Check feedback after capturing the layout snapshots and before the clipboard toast appears.
     app.select_agent_thread(&mut tui, &mut app_server, side_thread_id)
         .await?;
