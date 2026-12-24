@@ -1290,6 +1290,7 @@ fn stage_str(stage: Stage) -> &'static str {
 }
 
 pub fn run() -> anyhow::Result<()> {
+    clap_complete::CompleteEnv::with_factory(MultitoolCli::command).complete();
     // arg0_dispatch strips the credential before any helpers or threads start.
     #[cfg(unix)]
     let resume_token = std::env::var(codex_arg0::TERMINAL_RESUME_TOKEN_ENV).ok();
@@ -3128,6 +3129,10 @@ fn merge_interactive_cli_flags(interactive: &mut TuiCli, mut subcommand_cli: Tui
 }
 
 fn print_completion(cmd: CompletionCommand) {
+    if cmd.shell == Shell::Fish {
+        println!("COMPLETE=fish command codex | source");
+        return;
+    }
     let mut app = MultitoolCli::command();
     let name = "codex";
     generate(cmd.shell, &mut app, name, &mut std::io::stdout());

@@ -20,6 +20,7 @@
 | 0012 | [ts-rs 宏输出与编译元数据稳定性](0012-ts-rs-metadata-stability.md) |
 | 0013 | [异步压缩生命周期诊断](0013-async-compaction-diagnostics.md) |
 | 0014 | [后台压缩失败后的退避重试](0014-async-compaction-retry.md) |
+| 0015 | [Shell 动态补全](0015-dynamic-completion.md) |
 | 0016 | [会话列表只展示当前 rollout](0016-current-rollout-listing.md) |
 | 0017 | [OpenAI 模型请求专用代理](0017-openai-proxy.md) |
 | 0018 | [每次重试等待提示](0018-advised-retry-visibility.md) |
