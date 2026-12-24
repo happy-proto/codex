@@ -1,6 +1,6 @@
 # 0002 OSC 7 终端工作目录
 
-状态：维护中。
+上游 [Issue #38229](https://github.com/openai/codex/issues/38229) 讨论恢复会话时如何通过 OSC 7 告知终端新的工作目录。
 
 ## 为什么改
 

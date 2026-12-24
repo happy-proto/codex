@@ -11,7 +11,6 @@ const _: () = assert!(
 );
 
 mod audit;
-mod completion;
 mod delivered_prompt;
 mod extract;
 pub mod log_db;
@@ -53,8 +52,6 @@ pub use sqlite::rollout_images;
 pub use audit::ThreadStateAuditRow;
 pub use audit::read_thread_rollout_paths;
 pub use audit::read_thread_state_audit_rows;
-pub use completion::ThreadCompletion;
-pub use completion::read_thread_completions;
 pub use delivered_prompt::automation_instructions;
 pub use delivered_prompt::delegation_input;
 pub use delivered_prompt::delivered_prompt_preview;

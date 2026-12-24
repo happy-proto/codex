@@ -1,6 +1,6 @@
 ---
 source: tui/src/app/tests.rs
-expression: "format!(\"Zoomed\\n{zoomed}\\nRestored\\n{restored}\\nEqualized\\n{equalized}\")"
+expression: normalize_working_snapshot(panes)
 ---
 Zoomed
  Side chat            ×                                                                                                                                                                                                                                                                               +  ›
@@ -14,7 +14,7 @@ Zoomed
 
 
 
-Working (<elapsed> • esc to interrupt)
+Working (0s • esc to interrupt)
 
 
 › xchild draft!
@@ -30,16 +30,16 @@ parent-26                                                                       
                                                                                                                                                                                                      │
 parent-27                                                                                                                                                                                            │
                                                                                                                                                                                                      │
+parent-28                                                                                                                                                                                            │
                                                                                                                                                                                                      │
-  Worked for <1s                                                                                                                                                                                     │
+parent-29                                                                                                                                                                                            │
+                                                                                                                                                                                                     │Working (0s • esc to interrupt)
                                                                                                                                                                                                      │
-                                                                                                                                                                                                     │Working (<elapsed> • esc to interrupt)
-› xparent draft-!                                                                                                                                                                                    │
+                                                                                                                                                                                                     │
+› xparent draft-!                                                                                                                                                                                    │› xchild draft!
   second line                                                                                                                                                                                        │
-  last line                                                                                                                                                                                          │› xchild draft!
-                                                                                                                                                                                                     │
-  GPT-6.3-Astra default · Agent
-  tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
+  GPT-6.3-Astra default                                                                                                                                                                              │  GPT-6.3-Astra default · Agent
+                                                                                                                                                                                                     │  tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
 Equalized
 parent-24                                                                                          │ Side chat            ×                                                                       +  ›
                                                                                                    │• unfinished answer
@@ -49,13 +49,13 @@ parent-26                                                                       
                                                                                                    │
 parent-27                                                                                          │
                                                                                                    │
+parent-28                                                                                          │
                                                                                                    │
-  Worked for <1s                                                                                   │
+parent-29                                                                                          │
+                                                                                                   │Working (0s • esc to interrupt)
                                                                                                    │
-                                                                                                   │Working (<elapsed> • esc to interrupt)
-› xparent draft-!                                                                                  │
+                                                                                                   │
+› xparent draft-!                                                                                  │› xchild draft!
   second line                                                                                      │
-  last line                                                                                        │› xchild draft!
-                                                                                                   │
-  GPT-6.3-Astra default · Agent
-  tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close
+  GPT-6.3-Astra default                                                                            │  GPT-6.3-Astra default · Agent
+                                                                                                   │  tab to queue message · Side from main thread · ⌃/ to switch · ⌃c to close

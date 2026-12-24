@@ -17,5 +17,4 @@ Sessions 沿用上游的标题搜索和 `thread://` 引用绑定。上游自 `0.
 - `mentions_v2/popup.rs` 测试会话搜索、空结果恢复和引用绑定保留。
 - fork CI 执行 `bottom_pane::mentions_v2::` 测试，包括渲染快照。
 
-同步上游时关注 SearchMode、标签列表以及 MentionType::Task 的映射；
-上游提供等效会话筛选后移除重复实现并保留本记录。
+同步上游时关注 SearchMode、标签列表以及 MentionType::Task 的映射。

@@ -3,65 +3,34 @@
 use super::*;
 
 impl App {
-    fn passive_generation_speed_target(
-        &self,
-    ) -> Option<crate::chatwidget::LiveGenerationSpeedTarget> {
-        let active = self.current_displayed_thread_id()?;
-        let passive = self
-            .threads
-            .side_threads
-            .get(&active)
-            .map(|side| side.parent_thread_id)
-            .or_else(|| self.side_thread_for_parent(active))?;
-        self.view_for_thread(passive)?
-            .chat_widget
-            .bottom_pane
-            .workspace_generation_speed_target(passive)
-    }
-
     pub(super) fn has_live_generation_speed_target(&self) -> bool {
         self.chat_widget.live_generation_speed_target().is_some()
-            || self.passive_generation_speed_target().is_some()
     }
 
     pub(super) fn refresh_live_generation_speed(&mut self) {
         if self.app_server_target.uses_remote_workspace() || self.reconnect.offline {
             self.chat_widget.set_live_generation_speed(None);
-            if let Some(thread_id) = self
-                .passive_generation_speed_target()
-                .map(|target| target.thread_id)
-                && let Some(view) = self.view_for_thread_mut(thread_id)
-            {
-                view.chat_widget
-                    .bottom_pane
-                    .set_recent_generation_speed(None);
-            }
             return;
         }
+        let Some(target) = self.chat_widget.live_generation_speed_target() else {
+            return;
+        };
         let state_db = self.config.sqlite_config().clone();
-        let targets: Vec<_> = self
-            .chat_widget
-            .live_generation_speed_target()
-            .into_iter()
-            .chain(self.passive_generation_speed_target())
-            .collect();
         let tx = self.app_event_tx.clone();
         tokio::spawn(async move {
-            for target in targets {
-                let speed = tokio::time::timeout(
-                    Duration::from_millis(100),
-                    state_db.live_generation_speed(
-                        target.thread_id,
-                        &target.turn_id,
-                        target.observed_at_ms,
-                    ),
-                )
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .flatten();
-                tx.send(AppEvent::LiveGenerationSpeedUpdated { target, speed });
-            }
+            let speed = tokio::time::timeout(
+                Duration::from_millis(100),
+                state_db.live_generation_speed(
+                    target.thread_id,
+                    &target.turn_id,
+                    target.observed_at_ms,
+                ),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+            tx.send(AppEvent::LiveGenerationSpeedUpdated { target, speed });
         });
     }
 
@@ -74,30 +43,11 @@ impl App {
             .filter(|_| !self.app_server_target.uses_remote_workspace() && !self.reconnect.offline);
         if self.chat_widget.live_generation_speed_target().as_ref() == Some(&target) {
             self.chat_widget.set_live_generation_speed(speed);
-        } else if self.passive_generation_speed_target().as_ref() == Some(&target)
-            && let Some(view) = self.view_for_thread_mut(target.thread_id)
-        {
-            view.chat_widget
-                .bottom_pane
-                .set_recent_generation_speed(speed);
         }
     }
 
     pub(super) async fn refresh_generation_speeds(&mut self, thread_id: ThreadId) {
         self.chat_widget.generation_speeds = self.load_generation_speeds(thread_id).await;
-    }
-
-    pub(super) async fn refresh_parked_generation_speeds(&mut self, thread_id: ThreadId) {
-        let Some(key) = self.inactive_view_key(thread_id) else {
-            return;
-        };
-        let speeds = self.load_generation_speeds(thread_id).await;
-        if let Some(view) = self
-            .thread_views
-            .get_including_voice_mut(key, &mut self.background_voice)
-        {
-            view.chat_widget.generation_speeds = speeds;
-        }
     }
 
     async fn load_generation_speeds(

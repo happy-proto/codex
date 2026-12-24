@@ -31,4 +31,3 @@ skill 与插件两种元数据到达顺序，以及选择后提交时保留正�
 同时检查仍能选择插件本身；`mention_codec::tests` 检查命名空间名称的历史编解码。
 两组测试接入 [fork CI](../../.github/workflows/fork.yml)。
 同步上游时关注统一菜单的候选构建、skill 路径绑定和 `mentions_v2` 的默认行为。
-若上游已允许插件与其 skill 同时显示，应移除重复差异并保留本记录。

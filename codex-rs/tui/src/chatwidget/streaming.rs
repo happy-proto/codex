@@ -270,15 +270,6 @@ impl ChatWidget {
         self.status_state.pending_status_indicator_restore = false;
     }
 
-    pub(crate) fn set_workspace_completion(
-        &mut self,
-        completion: Option<&history_cell::FinalMessageSeparator>,
-        has_disclosure: bool,
-    ) -> bool {
-        self.bottom_pane
-            .set_workspace_completion(completion, has_disclosure)
-    }
-
     pub(crate) fn side_draft(&self) -> (&'static str, &crate::bottom_pane::TextArea) {
         self.bottom_pane.composer_draft_preview()
     }

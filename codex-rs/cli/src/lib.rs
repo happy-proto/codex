@@ -228,7 +228,6 @@ use std::sync::Arc;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod app_cmd;
 mod app_server_proxy;
-mod completion;
 mod config_override_args;
 mod daemon_install;
 mod daemon_telemetry;
@@ -1291,7 +1290,7 @@ fn stage_str(stage: Stage) -> &'static str {
 }
 
 pub fn run() -> anyhow::Result<()> {
-    completion::complete();
+    clap_complete::CompleteEnv::with_factory(MultitoolCli::command).complete();
     // arg0_dispatch strips the credential before any helpers or threads start.
     #[cfg(unix)]
     let resume_token = std::env::var(codex_arg0::TERMINAL_RESUME_TOKEN_ENV).ok();

@@ -1244,12 +1244,6 @@ impl App {
 
         let mut pending_thread_ids = HashSet::new();
         for (thread_id, store) in channels {
-            let status = store.lock().await.workspace_status();
-            if self.chat_widget.thread_id() == Some(thread_id) {
-                self.chat_widget.set_workspace_status(status);
-            } else if let Some(view) = self.view_for_thread_mut(thread_id) {
-                view.chat_widget.set_workspace_status(status);
-            }
             if Some(thread_id) == self.active_thread_id()
                 || Some(thread_id) == side_parent_thread_id
             {
@@ -1579,9 +1573,6 @@ impl App {
         }
 
         if let Some(notification) = notification {
-            if retained && matches!(notification, ServerNotification::TurnCompleted(_)) {
-                self.refresh_parked_generation_speeds(thread_id).await;
-            }
             self.deliver_view_event(
                 thread_id,
                 &store,

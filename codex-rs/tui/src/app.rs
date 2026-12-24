@@ -1405,7 +1405,7 @@ impl App {
             if let Some(current) = side_pane::layout(self, tui, size.into())
                 && current.passive_thread == painted.passive_thread
                 && let Some(peer) = self.current_displayed_thread_id()
-                && painted == &current
+                && painted.passive.union(painted.focused) == self.workspace_chat_area(size.into())
             {
                 let painted_area = painted.passive;
                 if self.transcript_link_at(*press).is_some() {
@@ -1423,14 +1423,12 @@ impl App {
                 if self.reconnect.offline {
                     return Ok(PassivePress::Handled);
                 }
-                let draft_cursor =
-                    self.view_for_thread_mut(current.passive_thread)
-                        .and_then(|peer| {
-                            let bottom = &mut peer.chat_widget.bottom_pane;
-                            bottom
-                                .handle_composer_mouse(*press)
-                                .then(|| bottom.composer_cursor())
-                        });
+                let draft_cursor = self
+                    .view_for_thread(current.passive_thread)
+                    .and_then(|peer| {
+                        let (_, textarea) = peer.chat_widget.side_draft();
+                        textarea.preview_cursor_at(*press)
+                    });
                 return Ok(PassivePress::Focus {
                     peer,
                     draft_cursor,

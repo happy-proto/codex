@@ -1,7 +1,5 @@
 # 0010 WebSocket 连接主动轮转
 
-状态：维护中。
-
 ## 为什么改
 
 Responses WebSocket 连接会跨请求和 turn 复用。
