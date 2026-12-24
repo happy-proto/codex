@@ -1,6 +1,6 @@
 # 0008：回合与近期平均生成速度
 
-状态：维护中。
+上游 [Issue #54655](https://github.com/openai/codex/issues/54655) 建议在 `/statusline` 中提供可选的生成速度指标。本改造还展示每个回合的平均速度。
 
 ## 动机与行为
 

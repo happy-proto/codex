@@ -1,6 +1,6 @@
 # 0028 Markdown 文件终端链接
 
-状态：维护中。
+上游 [Issue #59620](https://github.com/openai/codex/issues/59620) 建议按 `file_opener` 生成 OSC 8 链接。本改造使用 `file://` 目标，由终端决定如何打开。
 
 ## 为什么改
 

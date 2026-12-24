@@ -1,5 +1,7 @@
 # 0035 CLI 定时任务
 
+上游 [Issue #40500](https://github.com/openai/codex/issues/40500) 提出在通过 SSH 访问的远端主机上直接使用 CLI 调度任务的需求。
+
 `codex schedule` 管理计划、立即触发和运行历史。`codex schedule list` 默认以 YAML 显示活跃计划。加 `--all` 查看所有状态，加 `--json` 切换输出格式。原来读取全部计划 JSON 的脚本可用 `codex schedule list --all --json`。其它子命令仍输出 JSON。
 
 内置 `codex-schedule` 从自然语言使用相同入口，内置 `codex-session` 负责读取和接手普通会话。

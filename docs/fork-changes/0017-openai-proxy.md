@@ -1,6 +1,6 @@
 # OpenAI 模型请求专用代理
 
-状态：维护中。
+上游 [Issue #6060](https://github.com/openai/codex/issues/6060) 建议在配置文件中设置通用出站代理。本改造只为 OpenAI 模型请求配置代理。
 
 ## 动机与配置
 

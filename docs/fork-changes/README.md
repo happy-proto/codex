@@ -2,7 +2,7 @@
 
 `main` 是唯一长期分支，维护全部自有改动；`scripts/fork/upstream-tag` 记录选定上游 alpha。
 实际差异以 `git diff "$(cat scripts/fork/upstream-tag)" HEAD` 为准；本目录解释为什么改、如何改和长期维护边界。
-记录中的“维护中”表示当前代码仍有此改造，不替代最新 CI、Release 或安装验收。
+本目录只列出当前仍有差异的改造。CI、发布和安装结果需单独核验。
 
 | 编号 | 改造点 |
 | --- | --- |

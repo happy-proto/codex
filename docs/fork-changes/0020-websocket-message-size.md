@@ -1,6 +1,6 @@
 # 0020 WebSocket 消息过大错误
 
-状态：维护中。
+上游 [Issue #62148](https://github.com/openai/codex/issues/62148) 提供了本地复现步骤，展示客户端收到关闭码 1009 后仍将相同输入重发五次。
 
 ## 为什么改
 

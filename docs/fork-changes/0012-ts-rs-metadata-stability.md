@@ -39,5 +39,5 @@ protocol 各自产生三个不同摘要，修复后三层各自保持一个摘�
 ## 上游同步
 
 同步时检查上游所选 `ts-rs` 版本是否已经包含修复。兼容版本已包含时，删除 source
-override、副本及其 workspace exclude，保留此记录并标明吸收版本；先验证依赖稳定性，
+override、副本及其 workspace exclude；先验证依赖稳定性，
 再根据实际缓存键和编译耗时判断收益，不直接比较不同 runner 的整段时长。
