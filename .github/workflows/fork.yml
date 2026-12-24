@@ -251,7 +251,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libcap-dev libasound2-dev fish bubblewrap
+          sudo apt-get install -y --no-install-recommends pkg-config libcap-dev libasound2-dev bubblewrap
           sudo sysctl -w kernel.unprivileged_userns_clone=1
           if sudo sysctl -a 2>/dev/null | grep -q '^kernel.apparmor_restrict_unprivileged_userns'; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -427,8 +427,7 @@ jobs:
         run: |
           ../scripts/fork/cargo-observed.sh test --release --timings --target x86_64-unknown-linux-gnu -p codex-tui --lib thread_name_refresh
           ../scripts/fork/cargo-observed.sh test --release --timings --target x86_64-unknown-linux-gnu -p codex-tui --lib refreshed_thread_name
-      - name: 验证分栏状态、共享底栏与所有模型星光
-        # 分栏和星光回归使用同一 TUI 测试产物，避免本地重型构建。
+      - name: 验证会话搜索、侧栏与所有模型星光
         if: ${{ matrix.profile == 'release' && !inputs.tui_test_filter && !inputs.core_test_filter }}
         working-directory: codex-rs
         run: |
@@ -469,11 +468,6 @@ jobs:
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-http-client --lib configured_proxy
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-login --lib explicit_proxy_routes_default_api_client
           ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-websocket-client --lib proxy_tunnels_secure_websocket_before_handshake
-      - name: 验证 WebSocket 关闭码、上传中断与消息大小错误
-        if: ${{ matrix.profile == 'ci-test' && !inputs.tui_test_filter }}
-        working-directory: codex-rs
-        run: |
-          ../scripts/fork/cargo-observed.sh test --profile ci-test --timings --target x86_64-unknown-linux-gnu -p codex-api --lib endpoint::responses_websocket:: -- --test-threads=1
       - name: 验证 WebSocket 主动轮转、重连与 HTTP fallback
         if: ${{ matrix.profile == 'ci-test' && !inputs.tui_test_filter && !inputs.core_test_filter }}
         working-directory: codex-rs

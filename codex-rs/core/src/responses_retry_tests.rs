@@ -74,46 +74,6 @@ async fn first_websocket_retry_notice_requires_a_long_server_delay() {
     ));
 }
 
-#[test_case::test_case(ResponsesStreamRequest::Sampling; "sampling")]
-#[test_case::test_case(ResponsesStreamRequest::RemoteCompactionV2(CompactionPhase::PreTurn); "compaction")]
-#[tokio::test]
-async fn websocket_message_too_large_does_not_retry_or_fallback(request: ResponsesStreamRequest) {
-    for max_retries in [0, 50] {
-        let (session, step_context, events) = retry_fixture(max_retries).await;
-        let mut client_session = session.services.model_client.new_session();
-        let mut retry_state = ResponsesStreamRetryState::default();
-        let error = codex_api::map_api_error(codex_api::ApiError::WebSocketClosed {
-            code: 1009,
-            reason: String::new(),
-        });
-        let expected_message = error.to_string();
-        let error = handle_response_stream_error(
-            &mut retry_state,
-            error,
-            &mut client_session,
-            &session,
-            &step_context,
-            request,
-        )
-        .await
-        .expect_err("message too large is terminal");
-        assert_eq!(error.to_string(), expected_message);
-        assert_eq!(retry_state.retries, 0);
-        assert_eq!(retry_state.connection_retries, 0);
-        while let Ok(event) = events.try_recv() {
-            assert!(!matches!(
-                event.msg,
-                EventMsg::StreamError(_) | EventMsg::Warning(_)
-            ));
-        }
-        // Fallback is still available: the terminal error did not activate it.
-        assert!(client_session.try_switch_fallback_transport(
-            &step_context.turn.session_telemetry,
-            &CodexErr::Timeout,
-        ));
-    }
-}
-
 /// 缺少建议的容量错误仍受原预算约束，首次等待与传输回退都必须显示倒计时。
 #[test_case::test_case(ResponsesStreamRequest::Sampling; "sampling")]
 #[test_case::test_case(ResponsesStreamRequest::RemoteCompactionV2(CompactionPhase::PreTurn); "compaction")]
